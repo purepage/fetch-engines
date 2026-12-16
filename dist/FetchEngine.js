@@ -1,11 +1,11 @@
 import { MarkdownConverter, injectSourceUrl } from "./utils/markdown-converter.js";
 import { FetchError } from "./errors.js"; // Only import FetchError
 import { DEFAULT_HTTP_TIMEOUT } from "./constants.js";
-async function fetchWithTimeout(url, init, timeoutMs = DEFAULT_HTTP_TIMEOUT) {
+async function fetchWithTimeout(url, init, send = fetch) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), DEFAULT_HTTP_TIMEOUT);
     try {
-        return await fetch(url, {
+        return await send(url, {
             ...init,
             signal: controller.signal,
         });
@@ -14,7 +14,7 @@ async function fetchWithTimeout(url, init, timeoutMs = DEFAULT_HTTP_TIMEOUT) {
         const errorName = typeof error === "object" && error !== null && "name" in error ? String(error.name) : undefined;
         const originalError = error instanceof Error ? error : undefined;
         if (errorName === "AbortError") {
-            throw new FetchError(`Fetch timed out after ${timeoutMs}ms`, "ERR_FETCH_TIMEOUT", originalError);
+            throw new FetchError(`Fetch timed out after ${DEFAULT_HTTP_TIMEOUT}ms`, "ERR_FETCH_TIMEOUT", originalError);
         }
         throw error;
     }
@@ -71,8 +71,6 @@ export class FetchEngine {
             };
             // this.options.headers are headers passed to the constructor
             const constructorHeaders = this.options.headers || {};
-            // options.headers are headers passed directly to the fetchHTML method
-            // options is the second argument to fetchHTML: async fetchHTML(url: string, options?: FetchEngineOptions)
             const callSpecificHeaders = options?.headers || {};
             const finalHeaders = {
                 ...baseHeaders,
@@ -82,7 +80,7 @@ export class FetchEngine {
             response = await fetchWithTimeout(url, {
                 redirect: "follow",
                 headers: finalHeaders,
-            }, DEFAULT_HTTP_TIMEOUT);
+            }, options?.fetch);
             if (!response.ok) {
                 throw new FetchEngineHttpError(`HTTP error! status: ${response.status}`, response.status);
             }
@@ -111,7 +109,7 @@ export class FetchEngine {
                 content: finalContent,
                 contentType: finalContentType,
                 title: title,
-                url: response.url, // Use the final URL after redirects
+                url: response.url || url, // Use the final URL after redirects
                 isFromCache: false,
                 statusCode: response.status,
                 error: undefined,
@@ -155,7 +153,7 @@ export class FetchEngine {
             response = await fetchWithTimeout(url, {
                 redirect: "follow",
                 headers: finalHeaders,
-            }, DEFAULT_HTTP_TIMEOUT);
+            }, options?.fetch);
             if (!response.ok) {
                 throw new FetchEngineHttpError(`HTTP error! status: ${response.status}`, response.status);
             }
@@ -185,7 +183,7 @@ export class FetchEngine {
                 content,
                 contentType: contentTypeHeader,
                 title,
-                url: response.url, // Use the final URL after redirects
+                url: response.url || url, // Use the final URL after redirects
                 isFromCache: false,
                 statusCode: response.status,
                 error: undefined,

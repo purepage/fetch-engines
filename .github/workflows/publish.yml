@@ -42,7 +42,12 @@ jobs:
       - name: Run Lint
         run: pnpm lint
 
+      - name: Install Chromium for offline browser fixtures
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
       - name: Run Tests
+        env:
+          OFFLINE_BROWSER: "1"
         run: pnpm test
 
       - name: Build project

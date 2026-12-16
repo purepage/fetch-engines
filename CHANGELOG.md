@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added a per-call `fetch` transport to `fetchHTML` and `fetchContent` on `FetchEngine` and `HybridEngine`. Retries, HTTP fallbacks and browser resources use the same transport.
+- Added `isolateBrowserContexts` for fresh local Playwright contexts with certificate checks and no shared result cache. Custom transports automatically use isolated offline contexts for rendering.
 - `HybridEngine` now uses a full, non-fast Playwright pass for detected verification pages, waits up to the configurable `challengeWaitMs` (default: 5000 ms) for automatic JavaScript checks to clear, and never caches an unresolved challenge response. CAPTCHA widgets are not solved or submitted automatically.
 - Added the opt-in `browserDriver: "patchright"` backend for Chromium-level automation leak patches while preserving standard Playwright as the default
 - Added `cdpEndpoint` and `cdpConnectionOptions` so Hybrid can reuse the default context and cookies of an existing or managed Chromium browser
@@ -186,7 +188,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - (Previous releases - add as needed)
 
-[Unreleased]: https://github.com/purepage/fetch-engines/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/purepage/fetch-engines/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/purepage/fetch-engines/compare/v0.14.0...v0.14.1
+[0.14.0]: https://github.com/purepage/fetch-engines/compare/v0.13.0...v0.14.0
 [0.11.0]: https://github.com/purepage/fetch-engines/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/purepage/fetch-engines/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/purepage/fetch-engines/compare/v0.10.1...v0.10.2

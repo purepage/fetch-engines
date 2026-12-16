@@ -4,6 +4,8 @@ import type {
   ContentFetchOptions,
   BrowserMetrics,
   FetchEngineOptions,
+  FetchOptions,
+  FetchTransport,
 } from "./types.js"; // Added .js extension
 import type { IEngine } from "./IEngine.js"; // Added .js extension
 
@@ -11,16 +13,12 @@ import { MarkdownConverter, injectSourceUrl } from "./utils/markdown-converter.j
 import { FetchError } from "./errors.js"; // Only import FetchError
 import { DEFAULT_HTTP_TIMEOUT } from "./constants.js";
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number = DEFAULT_HTTP_TIMEOUT
-): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, send: FetchTransport = fetch): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const timeout = setTimeout(() => controller.abort(), DEFAULT_HTTP_TIMEOUT);
 
   try {
-    return await fetch(url, {
+    return await send(url, {
       ...init,
       signal: controller.signal,
     });
@@ -29,7 +27,7 @@ async function fetchWithTimeout(
     const originalError = error instanceof Error ? error : undefined;
 
     if (errorName === "AbortError") {
-      throw new FetchError(`Fetch timed out after ${timeoutMs}ms`, "ERR_FETCH_TIMEOUT", originalError);
+      throw new FetchError(`Fetch timed out after ${DEFAULT_HTTP_TIMEOUT}ms`, "ERR_FETCH_TIMEOUT", originalError);
     }
     throw error;
   } finally {
@@ -80,7 +78,7 @@ export class FetchEngine implements IEngine {
    * @throws {FetchEngineHttpError} If the HTTP response status is not ok (e.g., 404, 500).
    * @throws {Error} If the content type is not HTML or for other network errors.
    */
-  async fetchHTML(url: string, options?: FetchEngineOptions): Promise<HTMLFetchResult> {
+  async fetchHTML(url: string, options?: FetchOptions): Promise<HTMLFetchResult> {
     const effectiveOptions = { ...this.options, ...options }; // Combine constructor and call options
     let response: Response;
     try {
@@ -94,8 +92,6 @@ export class FetchEngine implements IEngine {
       // this.options.headers are headers passed to the constructor
       const constructorHeaders = this.options.headers || {};
 
-      // options.headers are headers passed directly to the fetchHTML method
-      // options is the second argument to fetchHTML: async fetchHTML(url: string, options?: FetchEngineOptions)
       const callSpecificHeaders = options?.headers || {};
 
       const finalHeaders = {
@@ -110,7 +106,7 @@ export class FetchEngine implements IEngine {
           redirect: "follow",
           headers: finalHeaders,
         },
-        DEFAULT_HTTP_TIMEOUT
+        options?.fetch
       );
 
       if (!response.ok) {
@@ -145,7 +141,7 @@ export class FetchEngine implements IEngine {
         content: finalContent,
         contentType: finalContentType,
         title: title,
-        url: response.url, // Use the final URL after redirects
+        url: response.url || url, // Use the final URL after redirects
         isFromCache: false,
         statusCode: response.status,
         error: undefined,
@@ -198,7 +194,7 @@ export class FetchEngine implements IEngine {
           redirect: "follow",
           headers: finalHeaders,
         },
-        DEFAULT_HTTP_TIMEOUT
+        options?.fetch
       );
 
       if (!response.ok) {
@@ -235,7 +231,7 @@ export class FetchEngine implements IEngine {
         content,
         contentType: contentTypeHeader,
         title,
-        url: response.url, // Use the final URL after redirects
+        url: response.url || url, // Use the final URL after redirects
         isFromCache: false,
         statusCode: response.status,
         error: undefined,

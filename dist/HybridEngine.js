@@ -47,13 +47,14 @@ export class HybridEngine {
     _shouldRetryFetchEngine(error) {
         return error instanceof FetchError && error.code === "ERR_FETCH_FAILED";
     }
-    async _fetchHtmlWithRetry(url, headers) {
+    async _fetchHtmlWithRetry(url, { headers, fetch }) {
         let lastError;
         for (let attempt = 1; attempt <= HybridEngine.FETCH_ENGINE_RETRY_ATTEMPTS; attempt += 1) {
             try {
                 return await this.fetchEngine.fetchHTML(url, {
                     markdown: false,
                     headers,
+                    fetch,
                 });
             }
             catch (error) {
@@ -121,7 +122,7 @@ export class HybridEngine {
             }
         }
         try {
-            const fetchResult = await this._fetchHtmlWithRetry(url, options.headers);
+            const fetchResult = await this._fetchHtmlWithRetry(url, options);
             const httpPreferredResult = effectiveMarkdown ? this._convertHtmlToMarkdown(fetchResult) : fetchResult;
             if (!this._shouldAutoRender(fetchResult, effectiveSpaMode)) {
                 return httpPreferredResult;

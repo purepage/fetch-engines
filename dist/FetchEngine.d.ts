@@ -1,4 +1,4 @@
-import type { HTMLFetchResult, ContentFetchResult, ContentFetchOptions, BrowserMetrics, FetchEngineOptions } from "./types.js";
+import type { HTMLFetchResult, ContentFetchResult, ContentFetchOptions, BrowserMetrics, FetchEngineOptions, FetchOptions } from "./types.js";
 import type { IEngine } from "./IEngine.js";
 import { FetchError } from "./errors.js";
 /**
@@ -30,7 +30,7 @@ export declare class FetchEngine implements IEngine {
      * @throws {FetchEngineHttpError} If the HTTP response status is not ok (e.g., 404, 500).
      * @throws {Error} If the content type is not HTML or for other network errors.
      */
-    fetchHTML(url: string, options?: FetchEngineOptions): Promise<HTMLFetchResult>;
+    fetchHTML(url: string, options?: FetchOptions): Promise<HTMLFetchResult>;
     /**
      * Fetches raw content from the specified URL (mimics standard fetch API).
      *

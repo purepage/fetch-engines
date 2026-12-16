@@ -240,6 +240,8 @@ export interface PlaywrightEngineConfig {
    * @default "playwright"
    */
   browserDriver?: PlaywrightBrowserDriver;
+  /** Use a fresh local Playwright context for each page and bypass the result cache. */
+  isolateBrowserContexts?: boolean;
   /**
    * Attach to an existing Chromium browser over the Chrome DevTools Protocol
    * instead of launching a Playwright-managed browser.
@@ -257,9 +259,17 @@ export interface PlaywrightEngineConfig {
 }
 
 /**
+ * Sends one request using the caller's HTTP policy. Honour the abort signal
+ * and return redirects unchanged when the browser requests manual handling.
+ */
+export type FetchTransport = (url: string, init: RequestInit) => Promise<Response>;
+
+/**
  * Options that can be passed per-request to engine.fetchHTML().
  */
 export interface FetchOptions {
+  /** Use this transport for HTTP and browser requests, bypassing the result cache. */
+  fetch?: FetchTransport;
   /** Overrides the engine's defaultFastMode for this specific request. (Playwright/Hybrid only) */
   fastMode?: boolean;
   /** Overrides the engine's markdown setting for this specific request. (Playwright/Hybrid only) */
@@ -275,6 +285,8 @@ export interface FetchOptions {
  * Mimics standard fetch behavior with minimal processing.
  */
 export interface ContentFetchOptions {
+  /** Use this transport for HTTP and browser requests, bypassing the result cache. */
+  fetch?: FetchTransport;
   /** Optional headers to include in the request. */
   headers?: Record<string, string>;
   /** Overrides the engine's defaultFastMode for this specific request. (Playwright/Hybrid only) */

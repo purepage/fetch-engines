@@ -411,3 +411,68 @@ describe("PlaywrightBrowserPool CDP connections", () => {
     expect(mocks.browser.close).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("isolated browser contexts", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.launch.mockResolvedValue(mocks.browser);
+  });
+
+  it.each([{ browserDriver: "patchright" as const }, { cdpEndpoint: "http://browser.test" }])(
+    "should reject shared browsers with isolation %o",
+    (config) => {
+      expect(() => new PlaywrightBrowserPool({ ...config, isolateBrowserContexts: true })).toThrow(/local Playwright/);
+    }
+  );
+
+  it("should close isolated contexts even if a page closes first", async () => {
+    const pool = new PlaywrightBrowserPool({ maxBrowsers: 1, healthCheckInterval: 0, isolateBrowserContexts: true });
+    try {
+      await pool.initialize();
+      const page = await pool.acquirePage();
+      const close = mocks.page.on.mock.calls.find(([event]) => event === "close")![1];
+      mocks.page.isClosed.mockReturnValue(true);
+      close();
+      await pool.releasePage(page);
+      expect(mocks.context.close).toHaveBeenCalledOnce();
+      expect(mocks.browser.newContext).toHaveBeenCalledWith(expect.objectContaining({ ignoreHTTPSErrors: false }));
+    } finally {
+      mocks.page.isClosed.mockReturnValue(false);
+      await pool.cleanup();
+    }
+  });
+
+  it("should retire the browser if disposal of an isolated context fails", async () => {
+    const pool = new PlaywrightBrowserPool({ maxBrowsers: 1, healthCheckInterval: 0, isolateBrowserContexts: true });
+    try {
+      await pool.initialize();
+      const page = await pool.acquirePage();
+      mocks.context.close.mockRejectedValueOnce(new Error("failed to dispose"));
+      await pool.releasePage(page);
+      await vi.waitFor(() => expect(mocks.browser.close).toHaveBeenCalledOnce());
+    } finally {
+      await pool.cleanup();
+    }
+  });
+
+  it("should apply domain globs before allowing a resource", async () => {
+    const pool = new PlaywrightBrowserPool({
+      maxBrowsers: 1,
+      healthCheckInterval: 0,
+      blockedDomains: ["*.assets.test"],
+    });
+    try {
+      await pool.initialize();
+      const route = mocks.context.route.mock.calls[0][1];
+      const abort = vi.fn();
+      await route({
+        request: () => ({ url: () => "https://cdn.assets.test/site.js", resourceType: () => "script" }),
+        abort,
+        continue: vi.fn(),
+      });
+      expect(abort).toHaveBeenCalledOnce();
+    } finally {
+      await pool.cleanup();
+    }
+  });
+});

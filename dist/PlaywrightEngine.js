@@ -1,3 +1,4 @@
+import { matchesBlockedDomain, FAST_MODE_RESOURCES } from "./browser/request-filter.js";
 import { PlaywrightBrowserPool } from "./browser/PlaywrightBrowserPool.js";
 import PQueue from "p-queue";
 import axios from "axios";
@@ -10,6 +11,38 @@ function delay(time) {
     return new Promise((resolve) => setTimeout(resolve, time));
 }
 class NonRetryableHttpError extends FetchError {
+}
+async function fallbackGet(url, headers, responseType, send) {
+    const options = { headers: { ...COMMON_HEADERS, ...headers }, timeout: DEFAULT_HTTP_TIMEOUT };
+    if (!send) {
+        const response = await axios.get(url, {
+            ...options,
+            maxRedirects: MAX_REDIRECTS,
+            responseType,
+            decompress: true,
+        });
+        return {
+            data: response.data,
+            contentType: response.headers["content-type"],
+            url: String(response.request?.res?.responseUrl || response.config.url || url),
+            status: response.status,
+        };
+    }
+    const response = await send(url, {
+        headers: options.headers,
+        signal: AbortSignal.timeout(options.timeout),
+        redirect: "follow",
+    });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new FetchError(`HTTP error status received: ${response.status}`, "ERR_HTTP_ERROR", undefined, response.status);
+    }
+    return {
+        data: responseType === "text" ? await response.text() : Buffer.from(await response.arrayBuffer()),
+        contentType: response.headers.get("content-type"),
+        url: response.url || url,
+        status: response.status,
+    };
 }
 /**
  * PlaywrightEngine - Fetches HTML using a managed pool of headless Playwright browser instances.
@@ -58,6 +91,7 @@ export class PlaywrightEngine {
         cdpEndpoint: undefined,
         cdpConnectionOptions: undefined,
         browserDriver: "playwright",
+        isolateBrowserContexts: false,
     };
     /**
      * Creates an instance of PlaywrightEngine.
@@ -68,7 +102,16 @@ export class PlaywrightEngine {
     constructor(config = {}) {
         // Merge provided config with defaults
         this.config = { ...PlaywrightEngine.DEFAULT_CONFIG, ...config };
+        if (this.config.isolateBrowserContexts) {
+            this.requireLocalBrowser();
+            this.config.cacheTTL = 0;
+        }
         this.queue = new PQueue({ concurrency: this.config.concurrentPages });
+    }
+    requireLocalBrowser() {
+        if (this.config.cdpEndpoint || this.config.browserDriver !== "playwright") {
+            throw new FetchError("Custom transports and isolated contexts require a local Playwright browser", "ERR_BROWSER_CONFIG");
+        }
     }
     /**
      * Initialize the browser pool with improved error handling and mode switching.
@@ -108,6 +151,7 @@ export class PlaywrightEngine {
                 cdpEndpoint: this.config.cdpEndpoint,
                 cdpConnectionOptions: this.config.cdpConnectionOptions,
                 browserDriver: this.config.browserDriver,
+                isolateBrowserContexts: this.config.isolateBrowserContexts,
             });
             await this.browserPool.initialize();
         }
@@ -121,35 +165,28 @@ export class PlaywrightEngine {
         }
     }
     /**
-     * Fallback method using simple HTTP requests via Axios.
+     * Fetch HTML using the request transport or the default Axios client.
      * Ensures return type matches HTMLFetchResult.
      */
-    async fetchHTMLWithHttpFallback(url, headers = {}, markdown = this.config.markdown) {
+    async fetchHTMLWithHttpFallback(url, { headers, markdown, fetch }) {
         try {
-            const response = await axios.get(url, {
-                headers: { ...COMMON_HEADERS, ...headers }, // Merge provided headers with common headers
-                maxRedirects: MAX_REDIRECTS,
-                timeout: DEFAULT_HTTP_TIMEOUT,
-                responseType: "text",
-                // Decompress response automatically
-                decompress: true,
-            });
+            const response = await fallbackGet(url, headers, "text", fetch);
+            const originalHtml = response.data.toString();
             // Extract title using regex (more robust version needed for real HTML)
             // For testing, handle simple cases like <html>Title</html>
-            const titleMatch = response.data.match(REGEX_TITLE_TAG);
+            const titleMatch = originalHtml.match(REGEX_TITLE_TAG);
             let title = titleMatch ? titleMatch[1].trim() : "";
             // Simple fallback for testing mocks like <html>Fallback OK</html>
-            if (!title && REGEX_SIMPLE_HTML_TITLE_FALLBACK.test(response.data)) {
-                title = response.data.replace(REGEX_SANITIZE_HTML_TAGS, "").trim();
+            if (!title && REGEX_SIMPLE_HTML_TITLE_FALLBACK.test(originalHtml)) {
+                title = originalHtml.replace(REGEX_SANITIZE_HTML_TAGS, "").trim();
             }
             // Basic check for challenge pages
-            const lowerHtml = response.data.toLowerCase();
+            const lowerHtml = originalHtml.toLowerCase();
             const isChallengeOrBot = REGEX_CHALLENGE_PAGE_KEYWORDS.test(lowerHtml);
             if (isChallengeOrBot) {
                 // Throw specific error code for easier handling upstream
                 throw new FetchError("Received challenge page via HTTP fallback", "ERR_CHALLENGE_PAGE");
             }
-            const originalHtml = response.data;
             let finalContent = originalHtml;
             let finalContentType = "html";
             // Apply markdown conversion based on resolved option
@@ -157,9 +194,9 @@ export class PlaywrightEngine {
                 try {
                     const converter = new MarkdownConverter();
                     finalContent = converter.convert(originalHtml, {
-                        baseUrl: response.request?.res?.responseUrl || response.config.url || url,
+                        baseUrl: response.url,
                     });
-                    finalContent = injectSourceUrl(finalContent, response.request?.res?.responseUrl || response.config.url || url);
+                    finalContent = injectSourceUrl(finalContent, response.url);
                     finalContentType = "markdown";
                 }
                 catch (conversionError) {
@@ -171,7 +208,7 @@ export class PlaywrightEngine {
                 content: finalContent,
                 contentType: finalContentType,
                 title: title, // title is extracted from original HTML
-                url: response.request?.res?.responseUrl || response.config.url || url,
+                url: response.url,
                 isFromCache: false,
                 statusCode: response.status,
                 error: undefined,
@@ -418,8 +455,9 @@ export class PlaywrightEngine {
      * @returns A Promise resolving to an HTMLFetchResult object.
      * @throws {FetchError} If the fetch fails after all retries or encounters critical errors.
      */
-    async fetchHTML(url, options = {} // options includes headers?
-    ) {
+    async fetchHTML(url, options = {}) {
+        if (options.fetch)
+            this.requireLocalBrowser();
         const constructorHeaders = this.config.headers || {};
         const requestSpecificHeaders = options.headers || {};
         const effectiveHeaders = { ...constructorHeaders, ...requestSpecificHeaders };
@@ -428,13 +466,9 @@ export class PlaywrightEngine {
             markdown: options.markdown === undefined ? this.config.markdown : options.markdown,
             fastMode: options.fastMode === undefined ? this.config.defaultFastMode : options.fastMode,
             spaMode: options.spaMode === undefined ? this.config.spaMode : options.spaMode,
-            headers: effectiveHeaders, // Ensure effectiveHeaders are part of the config for _fetchRecursive
-            // Ensure all fields expected by _fetchRecursive's currentConfig are present
-            // Most come from this.config, which is ResolvedPlaywrightEngineConfig
-            // Check if playwrightOnlyPatterns is needed in _fetchRecursive context (likely not)
+            headers: effectiveHeaders,
+            fetch: options.fetch,
         };
-        // The type of fetchConfig will need to accommodate 'headers'.
-        // ResolvedPlaywrightEngineConfig already has 'headers', so this should be fine if fetchConfig is typed as such.
         return this._fetchRecursive(url, fetchConfig, 0);
     }
     /**
@@ -496,9 +530,10 @@ export class PlaywrightEngine {
             return null;
         }
         try {
-            const httpResult = await this.fetchHTMLWithHttpFallback(url, currentConfig.headers, currentConfig.markdown);
+            const httpResult = await this.fetchHTMLWithHttpFallback(url, currentConfig);
             // If successful, cache it (addToCache handles TTL check)
-            this.addToCache(url, httpResult);
+            if (!currentConfig.fetch)
+                this.addToCache(url, httpResult);
             return httpResult;
         }
         catch (httpError) {
@@ -561,7 +596,7 @@ export class PlaywrightEngine {
     async _fetchRecursive(url, currentConfig, retryAttempt) {
         const isSpaMode = currentConfig.spaMode;
         // 1. Cache Check (only on the very first attempt)
-        if (retryAttempt === 0) {
+        if (retryAttempt === 0 && !currentConfig.fetch) {
             const cachedResult = this._handleCacheCheck(url, currentConfig);
             if (cachedResult) {
                 return cachedResult;
@@ -581,14 +616,13 @@ export class PlaywrightEngine {
             await this._ensureBrowserPoolInitialized(useHeadedMode, currentConfig);
             // browserPool is guaranteed to be non-null here by _ensureBrowserPoolInitialized
             // The non-null assertion operator (!) is safe to use here.
-            const result = await this.queue.add(() => this.fetchWithPlaywright(url, this.browserPool, currentConfig.fastMode, // Pass the current fastMode setting
-            currentConfig.markdown, isSpaMode, currentConfig.spaRenderDelayMs, currentConfig.headers // Pass effective headers
-            ));
+            const result = await this.queue.add(() => this.fetchWithPlaywright(url, this.browserPool, currentConfig));
             if (!result) {
                 // Should not happen if fetchWithPlaywright resolves, but good to check.
                 throw new FetchError("Playwright fetch queued but no result returned.", "ERR_QUEUE_NO_RESULT");
             }
-            this.addToCache(url, result); // Cache successful Playwright result
+            if (!currentConfig.fetch)
+                this.addToCache(url, result); // Cache successful Playwright result
             return result;
         }
         catch (error) {
@@ -635,15 +669,12 @@ export class PlaywrightEngine {
      * Performs the actual page fetch using a Playwright page from the pool.
      * Ensures return type matches HTMLFetchResult.
      */
-    async fetchWithPlaywright(url, pool, fastMode, // This is the "requested" fastMode
-    convertToMarkdown, isSpaMode, // Added isSpaMode parameter
-    spaRenderDelayMs, // Added spaRenderDelayMs parameter
-    headers // Added headers parameter
-    ) {
+    async fetchWithPlaywright(url, pool, { fastMode, markdown: convertToMarkdown, spaMode: isSpaMode, spaRenderDelayMs, headers, fetch: send }) {
+        const actualFastMode = !isSpaMode && fastMode;
         let page = null;
         try {
             try {
-                page = await pool.acquirePage();
+                page = await pool.acquirePage(send, actualFastMode);
             }
             catch (acquireError) {
                 if (acquireError instanceof FetchError)
@@ -652,9 +683,8 @@ export class PlaywrightEngine {
                 throw new FetchError(`Playwright page acquisition failed: ${message}`, "ERR_PLAYWRIGHT_OPERATION", // Specific code for acquisition failure
                 acquireError instanceof Error ? acquireError : undefined);
             }
-            // If SPA mode is active, force fastMode to false to ensure all resources load
-            const actualFastMode = isSpaMode ? false : fastMode;
-            await this.applyBlockingRules(page, actualFastMode);
+            if (!send)
+                await this.applyBlockingRules(page, actualFastMode);
             // Set extra HTTP headers before navigation
             if (headers && Object.keys(headers).length > 0) {
                 await page.setExtraHTTPHeaders(headers);
@@ -831,7 +861,7 @@ export class PlaywrightEngine {
     }
     async applyBlockingRules(page, fastMode) {
         const blockedResources = fastMode
-            ? this.config.poolBlockedResourceTypes.concat(["image", "font", "stylesheet", "media"])
+            ? this.config.poolBlockedResourceTypes.concat(FAST_MODE_RESOURCES)
             : this.config.poolBlockedResourceTypes;
         const blockedDomains = this.config.poolBlockedDomains;
         if (blockedResources.length > 0 || blockedDomains.length > 0) {
@@ -845,7 +875,7 @@ export class PlaywrightEngine {
                         return route.abort();
                     }
                     // Block by domain pattern
-                    if (blockedDomains.some((pattern) => new RegExp(pattern.replace(/\./g, "\\.").replace(/\*/g, ".*")).test(requestUrl))) {
+                    if (matchesBlockedDomain(requestUrl, blockedDomains)) {
                         return route.abort();
                     }
                     return route.continue();
@@ -913,29 +943,30 @@ export class PlaywrightEngine {
      * @throws {FetchError} If the fetch operation fails after all retries.
      */
     async fetchContent(url, options = {}) {
+        if (options.fetch)
+            this.requireLocalBrowser();
         // Build current config by merging defaults with per-request options
         const currentConfig = {
             // From engine defaults
             retryDelay: this.config.retryDelay,
             maxRetries: this.config.maxRetries,
             useHttpFallback: this.config.useHttpFallback,
-            useHeadedModeFallback: this.config.useHeadedModeFallback,
             useHeadedMode: this.config.useHeadedMode,
-            cacheTTL: this.config.cacheTTL,
+            fetch: options.fetch,
             // From per-request options
             fastMode: options.fastMode !== undefined ? options.fastMode : this.config.defaultFastMode,
             headers: options.headers || this.config.headers || {},
         };
         // Check cache first
         const cacheKey = `content_${url}`;
-        const cachedResult = this.checkContentCache(cacheKey);
+        const cachedResult = !currentConfig.fetch && this.checkContentCache(cacheKey);
         if (cachedResult) {
             return cachedResult;
         }
         // Start recursive fetch with retry logic
         const result = await this._fetchContentRecursive(url, currentConfig, 0);
         // Cache successful result
-        if (result && !result.error) {
+        if (!currentConfig.fetch && result && !result.error) {
             this.addContentToCache(cacheKey, result);
         }
         return result;
@@ -1007,7 +1038,7 @@ export class PlaywrightEngine {
                 throw new FetchError("Browser pool initialization failed", "ERR_BROWSER_POOL_EXHAUSTED");
             }
             // Use Playwright to fetch content
-            return await this.fetchContentWithPlaywright(url, this.browserPool, currentConfig.fastMode, currentConfig.headers);
+            return await this.fetchContentWithPlaywright(url, this.browserPool, currentConfig);
         }
         catch (error) {
             if (error instanceof NonRetryableHttpError) {
@@ -1030,14 +1061,8 @@ export class PlaywrightEngine {
         if (!currentConfig.useHttpFallback)
             return null;
         try {
-            const response = await axios.get(url, {
-                headers: { ...COMMON_HEADERS, ...currentConfig.headers },
-                maxRedirects: MAX_REDIRECTS,
-                timeout: DEFAULT_HTTP_TIMEOUT,
-                responseType: "arraybuffer", // Get raw binary data
-                decompress: true,
-            });
-            const contentType = String(response.headers["content-type"] || "application/octet-stream");
+            const response = await fallbackGet(url, currentConfig.headers, "arraybuffer", currentConfig.fetch);
+            const contentType = String(response.contentType || "application/octet-stream");
             const normalizedContentType = contentType.toLowerCase();
             // Determine if content is text-based
             const isTextBased = normalizedContentType.startsWith("text/") ||
@@ -1063,7 +1088,7 @@ export class PlaywrightEngine {
                 content,
                 contentType,
                 title,
-                url: response.request?.res?.responseUrl || response.config.url || url,
+                url: response.url,
                 isFromCache: false,
                 statusCode: response.status,
                 error: undefined,
@@ -1078,16 +1103,16 @@ export class PlaywrightEngine {
     /**
      * Fetch content using Playwright browser.
      */
-    async fetchContentWithPlaywright(url, pool, fastMode, headers) {
+    async fetchContentWithPlaywright(url, pool, { fastMode, headers, fetch: send }) {
         let page = null;
         try {
-            page = await pool.acquirePage();
+            page = await pool.acquirePage(send, fastMode);
             // Set headers if provided
             if (headers && Object.keys(headers).length > 0) {
                 await page.setExtraHTTPHeaders(headers);
             }
             // Apply resource blocking for fast mode
-            if (fastMode) {
+            if (!send && fastMode) {
                 await this.applyBlockingRules(page, fastMode);
             }
             // Navigate to the page
