@@ -229,7 +229,7 @@ await juno.cleanup();
 
 A plain hostname in `poolBlockedDomains` matches that host and its subdomains. For example, `books.test` matches `shop.books.test` and leaves `ebooks.test` alone. A glob matches the entire hostname. Use `*.assets.test` to block subdomains while allowing `assets.test` itself.
 
-The engine normalises internationalised domain names and uses only the hostname of an HTTP or HTTPS URL. Both `https://books.test/path` and `books.test` apply to every path on that host and its subdomains.
+The engine normalises internationalised domain names and uses only the hostname of an HTTP or HTTPS URL. Both `https://books.test/path` and `books.test` apply to every path on that host and its subdomains. Invalid patterns raise a `TypeError` at construction with the zero-based index of the entry.
 
 ### Supply a request transport
 
@@ -269,7 +269,7 @@ For network access, your transport must enforce your destination policy and veri
 
 Calls with a custom transport bypass the result cache. Each render uses a fresh offline Chromium context. The engine supplies permitted page requests through the transport and blocks service workers and WebSockets. Keep independent network restrictions in place for untrusted pages.
 
-Use `isolateBrowserContexts: true` for fresh contexts without a custom transport. This option still allows direct browser networking. Both modes require locally launched Playwright browsers. Patchright and connections to existing browsers via `cdpEndpoint` are unsupported.
+Use `isolateBrowserContexts: true` for fresh contexts without a custom transport. This option still allows direct browser networking. Both modes require locally launched Playwright browsers. With Patchright or an existing `cdpEndpoint` connection, `isolateBrowserContexts: true` raises `ERR_BROWSER_CONFIG` at construction. A per-call transport raises the same error if it needs to render a page.
 
 ## Error handling
 

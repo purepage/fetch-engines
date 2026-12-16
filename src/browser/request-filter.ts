@@ -1,11 +1,14 @@
 export const FAST_MODE_RESOURCES: readonly string[] = ["image", "font", "stylesheet", "media"];
 
-function compilePattern(pattern: string): (hostname: string) => boolean {
+function compilePattern(pattern: string, patternIndex: number): (hostname: string) => boolean {
   const input = pattern.trim();
-  const url = new URL(input.includes("://") ? input : "https://" + input);
-  const domain = url.hostname.replace(/\.$/, "");
-  if (!domain || !["http:", "https:"].includes(url.protocol)) {
-    throw new TypeError("Expected a hostname, hostname glob or HTTP(S) URL");
+  const candidate = input.includes("://") ? input : "https://" + input;
+  const url = URL.canParse(candidate) ? new URL(candidate) : null;
+  const domain = url?.hostname.replace(/\.$/, "");
+  if (!url || !domain || !["http:", "https:"].includes(url.protocol)) {
+    throw new TypeError(
+      `Invalid blocked domain at index ${patternIndex}. Expected a hostname, hostname glob or HTTP(S) URL.`
+    );
   }
   if (!domain.includes("*")) {
     return (hostname) => hostname === domain || hostname.endsWith("." + domain);

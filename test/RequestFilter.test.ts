@@ -21,4 +21,22 @@ describe("browser domain filters", () => {
   ] as const)("should compare %s to %s by hostname (%s)", (pattern, hostname, expected) => {
     expect(createDomainMatcher([pattern])(`https://${hostname}/article`)).toBe(expected);
   });
+
+  it("should match nothing when the list is empty", () => {
+    expect(createDomainMatcher([])("https://books.test")).toBe(false);
+  });
+
+  it.each(["ftp://books.test", "invalid host", "", "https://."])(
+    "should identify the invalid pattern at configuration time for %j",
+    (pattern) => {
+      const configure = () => createDomainMatcher(["books.test", pattern, "assets.test"]);
+      expect(configure).toThrow(TypeError);
+      expect(configure).toThrow(/index 1.*hostname/i);
+    }
+  );
+
+  it("should reject an invalid request URL when matching a hostname", () => {
+    const matches = createDomainMatcher(["books.test"]);
+    expect(() => matches("invalid url")).toThrow(TypeError);
+  });
 });

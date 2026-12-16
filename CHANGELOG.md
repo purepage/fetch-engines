@@ -12,10 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added a per-call `fetch` transport to `fetchHTML` and `fetchContent` on `FetchEngine` and `HybridEngine`. Retries, HTTP fallbacks and browser resources use the same transport.
-- Added `isolateBrowserContexts` for fresh local Playwright contexts with certificate checks and no shared result cache. Custom transports automatically use isolated offline contexts for rendering.
+- Added `isolateBrowserContexts` for fresh local Playwright contexts with certificate checks and no shared result cache. The engine rejects this option at construction time with Patchright or an existing CDP connection. Custom transports automatically use isolated offline contexts for rendering.
 
 ### Fixed
 
+- `HybridEngine` now reports `ERR_BROWSER_CONFIG` when a custom transport needs an unsupported browser to render an incomplete page.
+- A failed isolated context setup leaves other renders on the same browser running when the browser is connected and cleanup succeeds.
 - Browser domain filters now match whole hostnames and subdomains. Globs match the full hostname, and internationalised names and HTTP(S) URLs are normalised before matching.
 
 ## [0.14.1] - 2026-10-23

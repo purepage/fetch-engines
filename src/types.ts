@@ -241,7 +241,10 @@ export interface PlaywrightEngineConfig {
    * @default "playwright"
    */
   browserDriver?: PlaywrightBrowserDriver;
-  /** Use a fresh local Playwright context for each page and bypass the result cache. */
+  /**
+   * Use a fresh local Playwright context for each page and bypass the result cache.
+   * Construction fails with ERR_BROWSER_CONFIG for Patchright or an existing CDP connection.
+   */
   isolateBrowserContexts?: boolean;
   /**
    * Attach to an existing Chromium browser over the Chrome DevTools Protocol

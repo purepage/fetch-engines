@@ -69,6 +69,15 @@ describe("per-call transport", () => {
 });
 
 describe("transport configuration", () => {
+  it.each([{ browserDriver: "patchright" as const }, { cdpEndpoint: "https://browser.test" }])(
+    "should reject isolated contexts at construction for %o",
+    (config) => {
+      expect(() => new HybridEngine({ ...config, isolateBrowserContexts: true })).toThrow(
+        expect.objectContaining({ code: "ERR_BROWSER_CONFIG" })
+      );
+    }
+  );
+
   it("should accept an explicitly undefined optional domain list for HTTP callers", async () => {
     const engine = new HybridEngine({ poolBlockedDomains: undefined });
     const fetch = async () => new Response("Article");
