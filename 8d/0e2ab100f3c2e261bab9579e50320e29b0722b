@@ -1,0 +1,64 @@
+dist/types.d.ts
+  s_3577b55c78ec39::t_376d0289c3e799 145-146,244-247
+src/HybridEngine.ts
+  s_3577b55c78ec39::t_8ca87024c95bd7 192-230
+  s_3577b55c78ec39::t_bff42f4a0c84da 170,172,191
+src/browser/request-filter.ts
+  s_3577b55c78ec39::t_8ca87024c95bd7 11,18,32,35
+  s_3577b55c78ec39::t_bff42f4a0c84da 1,3-10,12-17,19-20,26-31,33-34,36
+test/BrowserTransport.test.ts
+  s_3577b55c78ec39::t_8ca87024c95bd7 39-41,44,63-65
+dist/browser/PlaywrightBrowserPool.d.ts
+  s_3577b55c78ec39::t_376d0289c3e799 16
+src/PlaywrightEngine.ts
+  s_3577b55c78ec39::t_bff42f4a0c84da 11,149,197,1097
+  s_3577b55c78ec39::t_9144f8ddae2efd 196
+dist/browser/PlaywrightBrowserPool.js
+  s_3577b55c78ec39::t_376d0289c3e799 3,54,68,187,214,217,266-274,276,278-282,395,447-449,520
+test/RequestFilter.test.ts
+  s_3577b55c78ec39::t_bff42f4a0c84da 2,22
+  s_3577b55c78ec39::t_fa0d7b76015429 1,3-21,23-24
+test/FetchTransport.test.ts
+  s_3577b55c78ec39::t_5cadc3dc7bb693 72-77
+  s_3577b55c78ec39::t_fa0d7b76015429 79,81,88-92
+  s_3577b55c78ec39::t_8ca87024c95bd7 80,82-87
+dist/HybridEngine.js
+  s_3577b55c78ec39::t_376d0289c3e799 124,126,147-179
+dist/PlaywrightEngine.d.ts
+  s_3577b55c78ec39::t_376d0289c3e799 18
+dist/PlaywrightEngine.js
+  s_3577b55c78ec39::t_9144f8ddae2efd 106
+  s_3577b55c78ec39::t_376d0289c3e799 1,62,107,881
+CHANGELOG.md
+  s_3577b55c78ec39::t_8ca87024c95bd7 10-22,30-36,57-71,73-77,84-89,228-229,232-233
+src/types.ts
+  s_3577b55c78ec39::t_8ca87024c95bd7 158-159,263-266
+README.md
+  s_3577b55c78ec39::t_8ca87024c95bd7 192,228-232
+dist/browser/request-filter.js
+  s_3577b55c78ec39::t_376d0289c3e799 2-19,26-36
+src/browser/PlaywrightBrowserPool.ts
+  s_3577b55c78ec39::t_8ca87024c95bd7 264,267,316-323,327,523-524
+  s_3577b55c78ec39::t_bff42f4a0c84da 12,79,93,105,233,325,328-331,444,520,598
+test/PlaywrightBrowserPool.test.ts
+  s_3577b55c78ec39::t_8ca87024c95bd7 458-484,486
+  s_3577b55c78ec39::t_fa0d7b76015429 485,487,503-508,510
+dist/browser/request-filter.d.ts
+  s_3577b55c78ec39::t_376d0289c3e799 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8d0e2ab100f3c2e261bab9579e50320e29b0722b",
+  "prompts": {},
+  "sessions": {
+    "s_3577b55c78ec39": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a280af-c144-7261-8b88-b8b2262a53a0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Simon Quick <simon@pollen.com.au>"
+    }
+  }
+}
