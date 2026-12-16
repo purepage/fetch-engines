@@ -1,0 +1,139 @@
+src/HybridEngine.ts
+  s_3577b55c78ec39::t_ba02a5aabaa74c 80,171
+  s_3577b55c78ec39::t_bcc0e11828cef1 72
+src/browser/request-filter.ts
+  s_3577b55c78ec39::t_8ab406fa629d7e 1-5,10-18
+src/FetchEngine.ts
+  s_3577b55c78ec39::t_ba02a5aabaa74c 7-8,18,21,30,81,109,144,197,234
+  s_3577b55c78ec39::t_bcc0e11828cef1 16
+dist/HybridEngine.js
+  s_3577b55c78ec39::t_bcc0e11828cef1 50,57,125
+dist/index.d.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 4
+src/PlaywrightEngine.ts
+  s_3577b55c78ec39::t_107b75ccc6832e 195-198,202-203,208,590,1170
+  s_3577b55c78ec39::t_a69a2aa1747626 771,842,844,848,1278,1359
+  s_3577b55c78ec39::t_8ab406fa629d7e 11,262,589,1077,1094
+  s_3577b55c78ec39::t_ba02a5aabaa74c 8,67,79-80,87-93,99-100,107-115,183,249,270-271,275,278-279,283,299,313,600-601,603,667,669,740,746,778,859,1172,1178,1186,1195,1251,1301,1306-1307,1337,1363,1371
+  s_3577b55c78ec39::t_bcc0e11828cef1 68-78,81-86,94-98,101-106,204-207,267,301,614,661
+dist/HybridEngine.d.ts.map
+  ai_agent 1
+dist/PlaywrightEngine.d.ts.map
+  ai_agent 1
+dist/browser/transport.d.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 1-9
+test/BrowserTransport.test.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 9,13-17,19-20,27,34-38,40-44,48-50,55-56,59,62-64,80-88,90
+  s_3577b55c78ec39::t_064eab6131102c 1-8,10,12,21-26,28-33,45,57-58,76-79,89,91-93
+  s_3577b55c78ec39::t_7c19ff5686f444 18,39,46,61
+  s_3577b55c78ec39::t_69275ec1f848bf 11
+  s_3577b55c78ec39::t_a69a2aa1747626 60
+test/PlaywrightBrowserPool.test.ts
+  s_3577b55c78ec39::t_69275ec1f848bf 414-420,427-428,430-431,434-437,439-443,478
+  s_3577b55c78ec39::t_bcc0e11828cef1 421-426,429,432-433,438
+  s_3577b55c78ec39::t_7c19ff5686f444 444-458,464-467,473-477
+  s_3577b55c78ec39::t_a69a2aa1747626 459-463,468-472
+dist/FetchEngine.d.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 1,33
+dist/browser/transport.js
+  s_3577b55c78ec39::t_bcc0e11828cef1 1-19,32-37,39-72
+  s_3577b55c78ec39::t_a69a2aa1747626 20-31,38
+dist/FetchEngine.js.map
+  ai_agent 1
+CHANGELOG.md
+  s_3577b55c78ec39::t_bcc0e11828cef1 26-27,191-193
+package.json
+  s_3577b55c78ec39::t_bcc0e11828cef1 3
+dist/PlaywrightEngine.d.ts
+  s_3577b55c78ec39::t_a69a2aa1747626 35,65
+  s_3577b55c78ec39::t_bcc0e11828cef1 29
+dist/browser/transport.js.map
+  ai_agent 1
+dist/browser/PlaywrightBrowserPool.js
+  s_3577b55c78ec39::t_a69a2aa1747626 3,233,291-297
+  s_3577b55c78ec39::t_bcc0e11828cef1 4,48,62,76,155-156,159,173-186,194,210,214,216-227,229,231-232,234-236,242-244,254-255,278-280,282-285,391,449-452,517,582,626,681,705
+  s_3577b55c78ec39::t_7c8f64857ffe1c 187,265-266
+src/browser/PlaywrightBrowserPool.ts
+  s_3577b55c78ec39::t_8ab406fa629d7e 12,284,337-343
+  s_3577b55c78ec39::t_bcc0e11828cef1 198,218,222-223,226-228,241,267,269,271,281-283,287,714
+  s_3577b55c78ec39::t_107b75ccc6832e 13-14,71-72,87,101,113,202,219-221,224-225,229-232,260,264,266,268,270,272-275,277,279-280,285-286,294-295,305,327-329,331-332,444,500,522-525,593,665,776,799
+dist/FetchEngine.js
+  s_3577b55c78ec39::t_bcc0e11828cef1 4,6,8,17,83,112,156,186
+dist/IEngine.d.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 1,11
+dist/types.d.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 225-226,242-246,251-252,267-268
+dist/FetchEngine.d.ts.map
+  ai_agent 1
+.github/workflows/publish.yml
+  s_3577b55c78ec39::t_bcc0e11828cef1 45-47,49-50
+dist/PlaywrightEngine.js
+  s_3577b55c78ec39::t_a69a2aa1747626 1,168,458,619,672-673,677,864,878,1041,1106
+  s_3577b55c78ec39::t_bcc0e11828cef1 15-46,94,105-108,111-115,154,171,173-174,177,180-181,184,197,199,211,459-460,469-470,533,535-536,599,624-625,686-687,946-947,955,962,969,1064-1065,1091,1109,1115
+README.md
+  s_3577b55c78ec39::t_bcc0e11828cef1 188,228-267,277
+test/BrowserTransport.unit.test.ts
+  s_3577b55c78ec39::t_b537302d9c945d 1-7,10-14,17-18,20
+  s_3577b55c78ec39::t_a69a2aa1747626 8-9,15-16,19
+dist/HybridEngine.js.map
+  ai_agent 1
+dist/browser/PlaywrightBrowserPool.js.map
+  ai_agent 1
+dist/browser/request-filter.js.map
+  ai_agent 1
+dist/PlaywrightEngine.js.map
+  ai_agent 1
+dist/IEngine.d.ts.map
+  ai_agent 1
+dist/browser/PlaywrightBrowserPool.d.ts.map
+  ai_agent 1
+dist/browser/request-filter.d.ts
+  s_3577b55c78ec39::t_a69a2aa1747626 1-3
+dist/browser/request-filter.js
+  s_3577b55c78ec39::t_a69a2aa1747626 1-5,11-21
+  s_3577b55c78ec39::t_7c8f64857ffe1c 6-10
+dist/browser/transport.d.ts.map
+  ai_agent 1
+dist/index.d.ts.map
+  ai_agent 1
+src/types.ts
+  s_3577b55c78ec39::t_ba02a5aabaa74c 243-244,261-266,271-272,288-289
+dist/index.js.map
+  ai_agent 1
+test/FetchTransport.test.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 21-22,33-42,48-51,54-68
+  s_3577b55c78ec39::t_7c19ff5686f444 70-71,80
+  s_3577b55c78ec39::t_a69a2aa1747626 72-79
+  s_3577b55c78ec39::t_064eab6131102c 1-20,23-32,43-47,52-53,69
+src/index.ts
+  s_3577b55c78ec39::t_ba02a5aabaa74c 12
+src/browser/transport.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 16,20,22,52,54-55,58,60,71,74
+  s_3577b55c78ec39::t_107b75ccc6832e 1-15,17-19,21,23-26,37-42,44-51,53,56-57,59,61-70,72-73,75
+  s_3577b55c78ec39::t_8ab406fa629d7e 27-36,43
+dist/browser/request-filter.d.ts.map
+  ai_agent 1
+dist/types.d.ts.map
+  ai_agent 1
+src/IEngine.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 1-7
+  s_3577b55c78ec39::t_ba02a5aabaa74c 18
+dist/browser/PlaywrightBrowserPool.d.ts
+  s_3577b55c78ec39::t_bcc0e11828cef1 2,23,48,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "87fcaaaa2fe89ea9bdf8223ba8de6da8c88738cc",
+  "prompts": {},
+  "sessions": {
+    "s_3577b55c78ec39": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a280af-c144-7261-8b88-b8b2262a53a0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Simon Quick <simon@pollen.com.au>"
+    }
+  }
+}
