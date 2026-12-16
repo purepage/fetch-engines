@@ -1,0 +1,42 @@
+CHANGELOG.md
+  s_3577b55c78ec39::t_b4fa77905cabb3 15,19-20
+test/FetchTransport.test.ts
+  s_3577b55c78ec39::t_53d6abc99b4c28 72-80
+test/RequestFilter.test.ts
+  s_3577b55c78ec39::t_b4fa77905cabb3 30-31
+  s_3577b55c78ec39::t_acc75a66f60139 24-29,32-41
+dist/types.d.ts
+  s_3577b55c78ec39::t_53d6abc99b4c28 226-229
+dist/browser/request-filter.js
+  s_3577b55c78ec39::t_53d6abc99b4c28 2,4-8
+src/browser/request-filter.ts
+  s_3577b55c78ec39::t_53d6abc99b4c28 3,10
+  s_3577b55c78ec39::t_b4fa77905cabb3 5-9,11
+src/types.ts
+  s_3577b55c78ec39::t_b4fa77905cabb3 244-247
+dist/browser/request-filter.js.map
+  ai_agent 1
+dist/types.d.ts.map
+  ai_agent 1
+README.md
+  s_3577b55c78ec39::t_b4fa77905cabb3 232
+  s_3577b55c78ec39::t_53d6abc99b4c28 272
+dist/browser/request-filter.d.ts.map
+  ai_agent 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4cf640c5bd0600fc6d7451f3a3e304063883e002",
+  "prompts": {},
+  "sessions": {
+    "s_3577b55c78ec39": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a280af-c144-7261-8b88-b8b2262a53a0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Simon Quick <simon@pollen.com.au>"
+    }
+  }
+}
