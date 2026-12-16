@@ -62,7 +62,7 @@ vi.mock("puppeteer-extra-plugin-stealth", () => ({
   default: vi.fn(() => ({})),
 }));
 
-import { PlaywrightBrowserPool } from "../src/browser/PlaywrightBrowserPool";
+import { PlaywrightBrowserPool } from "../src/browser/PlaywrightBrowserPool.js";
 
 describe("PlaywrightBrowserPool CDP connections", () => {
   beforeEach(() => {
@@ -455,6 +455,36 @@ describe("isolated browser contexts", () => {
     }
   });
 
+  it.each(["creation", "routing", "transport"])(
+    "should keep other renders alive after isolated %s fails",
+    async (stage) => {
+      const pool = new PlaywrightBrowserPool({ maxBrowsers: 1, healthCheckInterval: 0, isolateBrowserContexts: true });
+      const failed = {
+        ...mocks.context,
+        close: vi.fn().mockResolvedValue(undefined),
+        route: vi.fn().mockRejectedValue(new Error("routing failed")),
+        routeWebSocket: vi.fn(),
+        newPage: vi.fn(async () => ({ ...mocks.page, context: () => failed })),
+        newCDPSession: vi.fn().mockRejectedValue(new Error("transport failed")),
+      };
+      try {
+        await pool.initialize();
+        const active = await pool.acquirePage();
+        if (stage === "creation") mocks.browser.newContext.mockRejectedValueOnce(new Error("creation failed"));
+        else mocks.browser.newContext.mockResolvedValueOnce(failed);
+        await expect(pool.acquirePage(stage === "transport" ? vi.fn() : undefined)).rejects.toThrow(stage + " failed");
+        expect(failed.close).toHaveBeenCalledTimes(stage === "creation" ? 0 : 1);
+        expect(mocks.context.close).not.toHaveBeenCalled();
+        expect(pool.getMetrics()).toMatchObject([{ activePages: 1, isHealthy: true }]);
+        await pool.releasePage(active);
+        expect(mocks.context.close).toHaveBeenCalledOnce();
+        expect(mocks.launch).toHaveBeenCalledOnce();
+      } finally {
+        await pool.cleanup();
+      }
+    }
+  );
+
   it("should apply domain globs before allowing a resource", async () => {
     const pool = new PlaywrightBrowserPool({
       maxBrowsers: 1,
@@ -470,7 +500,14 @@ describe("isolated browser contexts", () => {
         abort,
         continue: vi.fn(),
       });
+      const proceed = vi.fn();
+      await route({
+        request: () => ({ url: () => "https://cdn.assets.test.example/site.js", resourceType: () => "script" }),
+        abort,
+        continue: proceed,
+      });
       expect(abort).toHaveBeenCalledOnce();
+      expect(proceed).toHaveBeenCalledOnce();
     } finally {
       await pool.cleanup();
     }

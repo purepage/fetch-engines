@@ -155,7 +155,8 @@ export interface PlaywrightEngineConfig {
    */
   healthCheckInterval?: number;
   /**
-   * List of domain glob patterns to block requests to. Overrides pool default.
+   * Hostnames block the host and its subdomains. Patterns with * match the
+   * entire hostname. HTTP(S) URLs use only their hostname. Overrides pool defaults.
    * Passed to PlaywrightBrowserPool.
    * @default [] (uses pool's defaults)
    */
@@ -259,8 +260,10 @@ export interface PlaywrightEngineConfig {
 }
 
 /**
- * Sends one request using the caller's HTTP policy. Honour the abort signal
- * and return redirects unchanged when the browser requests manual handling.
+ * Enforce the caller's destination policy and verify TLS certificates for
+ * every request, including each redirect hop when `init.redirect` is "follow".
+ * Honour `init.signal`. When `init.redirect` is "manual", return redirects
+ * unchanged so the browser requests the next hop through this transport.
  */
 export type FetchTransport = (url: string, init: RequestInit) => Promise<Response>;
 

@@ -36,9 +36,12 @@ describe.runIf(process.env.OFFLINE_BROWSER === "1")("offline Chromium transport"
       if (path === "/article")
         return new Response(
           `<title>Fixture</title><main><h1>Library opening hours</h1></main>
-        <script src="https://cdn.assets.test/site.js"></script><script src="/script"></script>`,
+        <script src="https://cdn.assets.test/site.js"></script>
+        <script src="https://cdn.assets.test.example/site.js"></script>
+        <script src="/script"></script>`,
           { headers: { "content-type": "text/html" } }
         );
+      if (path === "/site.js") return new Response("", { headers: { "content-type": "text/javascript" } });
       if (path === "/script")
         return new Response(
           `Promise.all([
@@ -57,7 +60,9 @@ describe.runIf(process.env.OFFLINE_BROWSER === "1")("offline Chromium transport"
       throw new Error("Denied");
     });
     const result = await createEngine().fetchHTML(origin + "/start", { fetch: send, spaMode: true });
-    expect(send.mock.calls.map(([url]) => url)).not.toContain("https://cdn.assets.test/site.js");
+    const requests = send.mock.calls.map(([url]) => url);
+    expect(requests).not.toContain("https://cdn.assets.test/site.js");
+    expect(requests).toContain("https://cdn.assets.test.example/site.js");
     expect(result).toMatchObject({ title: "rendered 0,255,128 blocked", url: origin + "/article" });
     expect(send.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(
       expect.arrayContaining(["/start", "/article", "/script", "/text", "/value", "/denied"])

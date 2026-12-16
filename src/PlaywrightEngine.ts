@@ -8,7 +8,7 @@ import type {
   FetchTransport,
 } from "./types.js";
 import type { IEngine } from "./IEngine.js";
-import { matchesBlockedDomain, FAST_MODE_RESOURCES } from "./browser/request-filter.js";
+import { createDomainMatcher, FAST_MODE_RESOURCES } from "./browser/request-filter.js";
 import { PlaywrightBrowserPool } from "./browser/PlaywrightBrowserPool.js";
 import PQueue from "p-queue";
 import type {
@@ -146,6 +146,7 @@ export class PlaywrightEngine implements IEngine {
   private readonly queue: PQueue;
   private readonly cache: Map<string, CacheEntry> = new Map();
   private readonly config: ResolvedPlaywrightEngineConfig;
+  private readonly isDomainBlocked: (url: string) => boolean;
 
   // Browser pooling safety flags
   private initializingBrowserPool: boolean = false;
@@ -192,6 +193,8 @@ export class PlaywrightEngine implements IEngine {
   constructor(config: PlaywrightEngineConfig = {}) {
     // Merge provided config with defaults
     this.config = { ...PlaywrightEngine.DEFAULT_CONFIG, ...config };
+    this.config.poolBlockedDomains ??= [];
+    this.isDomainBlocked = createDomainMatcher(this.config.poolBlockedDomains);
     if (this.config.isolateBrowserContexts) {
       this.requireLocalBrowser();
       this.config.cacheTTL = 0;
@@ -1091,7 +1094,7 @@ export class PlaywrightEngine implements IEngine {
           }
 
           // Block by domain pattern
-          if (matchesBlockedDomain(requestUrl, blockedDomains)) {
+          if (this.isDomainBlocked(requestUrl)) {
             return route.abort();
           }
 

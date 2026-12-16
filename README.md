@@ -189,7 +189,7 @@ Every option from `PlaywrightEngineConfig` (consumed by `HybridEngine`) with def
 | `maxPagesPerContext`       | `6`          | Pages opened per browser context before recycling it.                                                   |
 | `maxBrowserAge`            | `1200000`    | Milliseconds before a browser instance is torn down (20 minutes).                                       |
 | `healthCheckInterval`      | `60000`      | Pool health check frequency in ms.                                                                      |
-| `poolBlockedDomains`       | `[]`         | Domains blocked across every Playwright request (inherit pool defaults if empty).                       |
+| `poolBlockedDomains`       | `[]`         | Block hostnames or hostname globs. An empty list uses the pool defaults.                                |
 | `poolBlockedResourceTypes` | `[]`         | Resource types (e.g. `"image"`) blocked globally.                                                       |
 | `proxy`                    | `undefined`  | Per-browser proxy `{ server, username?, password? }`.                                                   |
 | `useHeadedMode`            | `false`      | Force every browser to launch with a visible window.                                                    |
@@ -224,6 +224,12 @@ await juno.cleanup();
 ```
 
 `patchright` launches a temporary persistent profile with the browser's native viewport and without custom user-agent or locale injection. It does not solve or submit CAPTCHAs. `cdpEndpoint` can instead attach Hybrid to an existing Chromium session or a managed browser endpoint; CDP mode preserves the endpoint's default context and cookies and uses a single pooled browser connection.
+
+### Filter browser requests by hostname
+
+A plain hostname in `poolBlockedDomains` matches that host and its subdomains. For example, `books.test` matches `shop.books.test` and leaves `ebooks.test` alone. A glob matches the entire hostname. Use `*.assets.test` to block subdomains while allowing `assets.test` itself.
+
+The engine normalises internationalised domain names and uses only the hostname of an HTTP or HTTPS URL. Both `https://books.test/path` and `books.test` apply to every path on that host and its subdomains.
 
 ### Supply a request transport
 

@@ -121,39 +121,9 @@ export class HybridEngine {
                 return this.playwrightEngine.fetchHTML(url, playwrightOptions);
             }
         }
+        let fetchResult;
         try {
-            const fetchResult = await this._fetchHtmlWithRetry(url, options);
-            const httpPreferredResult = effectiveMarkdown ? this._convertHtmlToMarkdown(fetchResult) : fetchResult;
-            if (!this._shouldAutoRender(fetchResult, effectiveSpaMode)) {
-                return httpPreferredResult;
-            }
-            console.warn(`HybridEngine: HTTP fetch for ${url} looks incomplete. Attempting Playwright render.`);
-            const detectedSoftBlock = isSoftBlockPage(fetchResult.content);
-            // Skip HTTP fallback (we already know it's a shell) and use SPA rendering path for patient waits.
-            const autoRenderOptions = {
-                ...playwrightOptions,
-                useHttpFallback: false,
-                spaMode: true,
-                // Challenge pages need their scripts, styles, and human simulation. Do
-                // not let a caller's fast-mode setting prevent the verification page
-                // from completing before the browser serializes it.
-                fastMode: detectedSoftBlock ? false : playwrightOptions.fastMode,
-            };
-            try {
-                const playwrightResult = await this.playwrightEngine.fetchHTML(url, autoRenderOptions);
-                const staticAssessment = assessSerializedContent(httpPreferredResult.content, httpPreferredResult.contentType);
-                const renderedAssessment = assessSerializedContent(playwrightResult.content, playwrightResult.contentType);
-                if (!isRenderedContentMeaningfullyBetter(staticAssessment, renderedAssessment)) {
-                    console.warn(`HybridEngine: Playwright render for ${url} was not meaningfully better. Keeping HTTP result.`);
-                    return httpPreferredResult;
-                }
-                return playwrightResult;
-            }
-            catch (playwrightError) {
-                const pwMessage = playwrightError instanceof Error ? playwrightError.message : String(playwrightError);
-                console.warn(`HybridEngine: Playwright render failed for ${url}: ${pwMessage}. Returning HTTP result.`);
-                return httpPreferredResult;
-            }
+            fetchResult = await this._fetchHtmlWithRetry(url, options);
         }
         catch (fetchError) {
             // If FetchEngine returned a 404, do not attempt Playwright fallback
@@ -173,6 +143,40 @@ export class HybridEngine {
                 console.error(`HybridEngine: PlaywrightEngine fallback also failed for ${url}: ${pwMessage}`);
                 throw playwrightError; // Throw the Playwright error as it's the last one encountered
             }
+        }
+        const httpPreferredResult = effectiveMarkdown ? this._convertHtmlToMarkdown(fetchResult) : fetchResult;
+        if (!this._shouldAutoRender(fetchResult, effectiveSpaMode)) {
+            return httpPreferredResult;
+        }
+        console.warn(`HybridEngine: HTTP fetch for ${url} looks incomplete. Attempting Playwright render.`);
+        const detectedSoftBlock = isSoftBlockPage(fetchResult.content);
+        // Skip HTTP fallback (we already know it's a shell) and use SPA rendering path for patient waits.
+        const autoRenderOptions = {
+            ...playwrightOptions,
+            useHttpFallback: false,
+            spaMode: true,
+            // Challenge pages need their scripts, styles, and human simulation. Do
+            // not let a caller's fast-mode setting prevent the verification page
+            // from completing before the browser serializes it.
+            fastMode: detectedSoftBlock ? false : playwrightOptions.fastMode,
+        };
+        try {
+            const playwrightResult = await this.playwrightEngine.fetchHTML(url, autoRenderOptions);
+            const staticAssessment = assessSerializedContent(httpPreferredResult.content, httpPreferredResult.contentType);
+            const renderedAssessment = assessSerializedContent(playwrightResult.content, playwrightResult.contentType);
+            if (!isRenderedContentMeaningfullyBetter(staticAssessment, renderedAssessment)) {
+                console.warn(`HybridEngine: Playwright render for ${url} was not meaningfully better. Keeping HTTP result.`);
+                return httpPreferredResult;
+            }
+            return playwrightResult;
+        }
+        catch (playwrightError) {
+            if (playwrightError instanceof FetchError && playwrightError.code === "ERR_BROWSER_CONFIG") {
+                throw playwrightError;
+            }
+            const pwMessage = playwrightError instanceof Error ? playwrightError.message : String(playwrightError);
+            console.warn(`HybridEngine: Playwright render failed for ${url}: ${pwMessage}. Returning HTTP result.`);
+            return httpPreferredResult;
         }
     }
     /**

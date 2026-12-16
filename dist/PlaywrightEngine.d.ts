@@ -15,6 +15,7 @@ export declare class PlaywrightEngine implements IEngine {
     private readonly queue;
     private readonly cache;
     private readonly config;
+    private readonly isDomainBlocked;
     private initializingBrowserPool;
     private isUsingHeadedMode;
     private headedFallbackSites;

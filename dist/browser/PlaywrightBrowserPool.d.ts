@@ -13,7 +13,7 @@ export declare class PlaywrightBrowserPool {
     private readonly maxIdleTime;
     private isCleaningUp;
     private readonly useHeadedMode;
-    private readonly blockedDomains;
+    private readonly isDomainBlocked;
     private readonly blockedResourceTypes;
     private readonly proxyConfig?;
     private readonly launchOptions?;

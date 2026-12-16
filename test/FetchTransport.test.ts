@@ -69,6 +69,27 @@ describe("per-call transport", () => {
 });
 
 describe("transport configuration", () => {
+  it("should accept an explicitly undefined optional domain list for HTTP callers", async () => {
+    const engine = new HybridEngine({ poolBlockedDomains: undefined });
+    const fetch = async () => new Response("Article");
+    await expect(engine.fetchContent(url, { fetch })).resolves.toMatchObject({ content: "Article" });
+  });
+
+  it.each([{ browserDriver: "patchright" as const }, { cdpEndpoint: "https://browser.test" }])(
+    "should report incompatible auto-render configuration instead of returning a shell for %o",
+    async (config) => {
+      const engine = new HybridEngine(config);
+      const send = vi.fn(
+        async () => new Response("<html><body>Loading…</body></html>", { headers: { "content-type": "text/html" } })
+      );
+      await expect(engine.fetchHTML(url, { fetch: send, spaMode: true })).rejects.toMatchObject({
+        code: "ERR_BROWSER_CONFIG",
+      });
+      expect(send).toHaveBeenCalledOnce();
+      expect(engine.getMetrics()).toHaveLength(0);
+    }
+  );
+
   it.each([{ browserDriver: "patchright" as const }, { cdpEndpoint: "https://browser.test" }])(
     "should fail before opening an unsupported browser %o",
     async (config) => {

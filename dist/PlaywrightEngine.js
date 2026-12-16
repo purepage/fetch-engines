@@ -1,4 +1,4 @@
-import { matchesBlockedDomain, FAST_MODE_RESOURCES } from "./browser/request-filter.js";
+import { createDomainMatcher, FAST_MODE_RESOURCES } from "./browser/request-filter.js";
 import { PlaywrightBrowserPool } from "./browser/PlaywrightBrowserPool.js";
 import PQueue from "p-queue";
 import axios from "axios";
@@ -59,6 +59,7 @@ export class PlaywrightEngine {
     queue;
     cache = new Map();
     config;
+    isDomainBlocked;
     // Browser pooling safety flags
     initializingBrowserPool = false;
     isUsingHeadedMode = false; // Tracks current pool mode
@@ -102,6 +103,8 @@ export class PlaywrightEngine {
     constructor(config = {}) {
         // Merge provided config with defaults
         this.config = { ...PlaywrightEngine.DEFAULT_CONFIG, ...config };
+        this.config.poolBlockedDomains ??= [];
+        this.isDomainBlocked = createDomainMatcher(this.config.poolBlockedDomains);
         if (this.config.isolateBrowserContexts) {
             this.requireLocalBrowser();
             this.config.cacheTTL = 0;
@@ -875,7 +878,7 @@ export class PlaywrightEngine {
                         return route.abort();
                     }
                     // Block by domain pattern
-                    if (matchesBlockedDomain(requestUrl, blockedDomains)) {
+                    if (this.isDomainBlocked(requestUrl)) {
                         return route.abort();
                     }
                     return route.continue();

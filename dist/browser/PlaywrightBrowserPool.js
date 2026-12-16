@@ -1,6 +1,6 @@
 // Import chromium directly from playwright
 import { chromium as playwrightChromiumLauncher, } from "playwright";
-import { matchesBlockedDomain, FAST_MODE_RESOURCES } from "./request-filter.js";
+import { createDomainMatcher, FAST_MODE_RESOURCES } from "./request-filter.js";
 import { installTransport } from "./transport.js";
 import UserAgent from "user-agents";
 import { v4 as uuidv4 } from "uuid";
@@ -51,7 +51,7 @@ class ManagedBrowserInstance {
     isHealthy = true;
     disconnectedHandler;
     useHeadedMode;
-    blockedDomains;
+    isDomainBlocked;
     blockedResourceTypes;
     proxyConfig;
     onDisconnect;
@@ -65,7 +65,7 @@ class ManagedBrowserInstance {
     constructor(config) {
         this.id = uuidv4();
         this.useHeadedMode = config.useHeadedMode;
-        this.blockedDomains = config.blockedDomains;
+        this.isDomainBlocked = config.isDomainBlocked;
         this.blockedResourceTypes = config.blockedResourceTypes;
         this.proxyConfig = config.proxyConfig;
         this.onDisconnect = config.onDisconnect;
@@ -184,7 +184,7 @@ class ManagedBrowserInstance {
         });
     }
     isBlocked(url, resourceType) {
-        return matchesBlockedDomain(url, this.blockedDomains) || this.blockedResourceTypes.includes(resourceType);
+        return this.isDomainBlocked(url) || this.blockedResourceTypes.includes(resourceType);
     }
     async routeRequest(route) {
         const request = route.request();
@@ -211,9 +211,10 @@ class ManagedBrowserInstance {
         if (!this.isHealthy) {
             throw new Error(`Browser instance ${this.id} is not healthy.`);
         }
+        const perCall = Boolean(send) || this.isolateBrowserContexts;
         let isolated;
         try {
-            if (send || this.isolateBrowserContexts) {
+            if (perCall) {
                 isolated = await this.createContext(send ? "offline" : "isolated");
                 if (send) {
                     await isolated.routeWebSocket("**/*", (socket) => socket.close());
@@ -262,13 +263,23 @@ class ManagedBrowserInstance {
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            if (isolated)
-                await Promise.allSettled([isolated.close()]);
+            let retire = !perCall || !this.browser.isConnected();
+            if (isolated) {
+                try {
+                    await isolated.close();
+                }
+                catch {
+                    retire = true;
+                }
+            }
             console.error(`Failed to create new page in instance ${this.id}: ${message}`, error);
+            // Failed per-call setup does not invalidate other pages on this browser.
             this.metrics.errors++;
-            this.isHealthy = false;
-            this.metrics.isHealthy = false;
-            this.onDisconnect(this.id);
+            if (this.isHealthy && retire) {
+                this.isHealthy = false;
+                this.metrics.isHealthy = false;
+                this.onDisconnect(this.id);
+            }
             throw new Error(`Failed to create new page in instance ${this.id}: ${message}`);
         }
     }
@@ -381,7 +392,7 @@ export class PlaywrightBrowserPool {
     maxIdleTime;
     isCleaningUp = false;
     useHeadedMode;
-    blockedDomains;
+    isDomainBlocked;
     blockedResourceTypes;
     proxyConfig;
     launchOptions;
@@ -433,10 +444,9 @@ export class PlaywrightBrowserPool {
         this.healthCheckInterval = config.healthCheckInterval ?? 60 * 1000;
         this.useHeadedMode = config.useHeadedMode ?? false;
         this.maxIdleTime = config.maxIdleTime ?? 5 * 60 * 1000;
-        this.blockedDomains =
-            config.blockedDomains && config.blockedDomains.length > 0
-                ? config.blockedDomains
-                : PlaywrightBrowserPool.DEFAULT_BLOCKED_DOMAINS;
+        this.isDomainBlocked = createDomainMatcher(config.blockedDomains && config.blockedDomains.length > 0
+            ? config.blockedDomains
+            : PlaywrightBrowserPool.DEFAULT_BLOCKED_DOMAINS);
         this.blockedResourceTypes =
             config.blockedResourceTypes && config.blockedResourceTypes.length > 0
                 ? config.blockedResourceTypes
@@ -507,7 +517,7 @@ export class PlaywrightBrowserPool {
         }
         const instance = new ManagedBrowserInstance({
             useHeadedMode: this.useHeadedMode,
-            blockedDomains: this.blockedDomains,
+            isDomainBlocked: this.isDomainBlocked,
             blockedResourceTypes: this.blockedResourceTypes,
             proxyConfig: this.proxyConfig,
             launchOptions: this.launchOptions,
@@ -628,8 +638,6 @@ export class PlaywrightBrowserPool {
                 return page;
             }
             catch (error) {
-                // If page acquisition from the chosen instance fails, that instance would have marked itself unhealthy
-                // and called onDisconnect, which triggers the pool to re-evaluate. We should throw here.
                 const message = error instanceof Error ? error.message : String(error);
                 console.error(`Failed to acquire page from instance ${bestInstance.id} (it might have become unhealthy): ${message}`, error);
                 throw new Error(`Failed to acquire page from instance ${bestInstance.id}: ${message}`); // Re-throw to signal failure to the caller
