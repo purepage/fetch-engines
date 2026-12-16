@@ -1,5 +1,5 @@
 import { Page, LaunchOptions } from "playwright";
-import type { BrowserMetrics, CDPConnectionOptions, PlaywrightBrowserDriver } from "../types.js";
+import type { FetchTransport, BrowserMetrics, CDPConnectionOptions, PlaywrightBrowserDriver } from "../types.js";
 /**
  * Manages a pool of Playwright Browser instances for efficient reuse.
  */
@@ -13,13 +13,14 @@ export declare class PlaywrightBrowserPool {
     private readonly maxIdleTime;
     private isCleaningUp;
     private readonly useHeadedMode;
-    private readonly blockedDomains;
+    private readonly isDomainBlocked;
     private readonly blockedResourceTypes;
     private readonly proxyConfig?;
     private readonly launchOptions?;
     private readonly cdpEndpoint?;
     private readonly cdpConnectionOptions?;
     private readonly browserDriver;
+    private readonly isolateBrowserContexts;
     private static readonly DEFAULT_BLOCKED_DOMAINS;
     private static readonly DEFAULT_BLOCKED_RESOURCE_TYPES;
     private readonly acquireQueue;
@@ -44,6 +45,7 @@ export declare class PlaywrightBrowserPool {
         cdpEndpoint?: string;
         cdpConnectionOptions?: CDPConnectionOptions;
         browserDriver?: PlaywrightBrowserDriver;
+        isolateBrowserContexts?: boolean;
     });
     initialize(): Promise<void>;
     private scheduleHealthCheck;
@@ -54,7 +56,7 @@ export declare class PlaywrightBrowserPool {
     private startRecovery;
     private recoverDisconnectedInstances;
     private waitForRecovery;
-    acquirePage(): Promise<Page>;
+    acquirePage(send?: FetchTransport, fastMode?: boolean): Promise<Page>;
     private healthCheck;
     private closeAndRemoveInstance;
     releasePage(page: Page): Promise<void>;

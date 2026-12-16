@@ -1,5 +1,7 @@
 // Import chromium directly from playwright
 import { chromium as playwrightChromiumLauncher, } from "playwright";
+import { createDomainMatcher, FAST_MODE_RESOURCES } from "./request-filter.js";
+import { installTransport } from "./transport.js";
 import UserAgent from "user-agents";
 import { v4 as uuidv4 } from "uuid";
 import PQueue from "p-queue";
@@ -43,12 +45,13 @@ class ManagedBrowserInstance {
     id;
     browser;
     context;
+    isolatedContexts = new Map();
     pages = new Set();
     metrics;
     isHealthy = true;
     disconnectedHandler;
     useHeadedMode;
-    blockedDomains;
+    isDomainBlocked;
     blockedResourceTypes;
     proxyConfig;
     onDisconnect;
@@ -56,12 +59,13 @@ class ManagedBrowserInstance {
     cdpEndpoint;
     cdpConnectionOptions;
     browserDriver;
+    isolateBrowserContexts;
     connectedOverCDP;
     persistentUserDataDir;
     constructor(config) {
         this.id = uuidv4();
         this.useHeadedMode = config.useHeadedMode;
-        this.blockedDomains = config.blockedDomains;
+        this.isDomainBlocked = config.isDomainBlocked;
         this.blockedResourceTypes = config.blockedResourceTypes;
         this.proxyConfig = config.proxyConfig;
         this.onDisconnect = config.onDisconnect;
@@ -69,6 +73,7 @@ class ManagedBrowserInstance {
         this.cdpEndpoint = config.cdpEndpoint;
         this.cdpConnectionOptions = config.cdpConnectionOptions;
         this.browserDriver = config.browserDriver;
+        this.isolateBrowserContexts = config.isolateBrowserContexts;
         this.connectedOverCDP = Boolean(config.cdpEndpoint);
         const now = new Date();
         this.metrics = {
@@ -147,18 +152,11 @@ class ManagedBrowserInstance {
             }
             else {
                 this.browser = await launchDriver.launch(mergedLaunchOptions);
-                this.context = await this.browser.newContext({
-                    userAgent: new UserAgent().toString(),
-                    viewport: {
-                        width: 1280 + Math.floor(Math.random() * 120),
-                        height: 720 + Math.floor(Math.random() * 80),
-                    },
-                    javaScriptEnabled: true,
-                    ignoreHTTPSErrors: true,
-                });
+                if (!this.isolateBrowserContexts)
+                    this.context = await this.createContext("shared");
             }
         }
-        if (this.browserDriver === "playwright") {
+        if (this.browserDriver === "playwright" && this.context) {
             await this.context.route("**/*", (route) => this.routeRequest(route));
         }
         this.disconnectedHandler = () => {
@@ -172,14 +170,28 @@ class ManagedBrowserInstance {
         this.browser.on("disconnected", this.disconnectedHandler);
         this.isHealthy = true; // Mark as healthy after successful initialization
     }
+    createContext(mode) {
+        return this.browser.newContext({
+            userAgent: new UserAgent().toString(),
+            viewport: {
+                width: 1280 + Math.floor(Math.random() * 120),
+                height: 720 + Math.floor(Math.random() * 80),
+            },
+            javaScriptEnabled: true,
+            ignoreHTTPSErrors: mode === "shared",
+            offline: mode === "offline",
+            serviceWorkers: mode === "shared" ? "allow" : "block",
+        });
+    }
+    isBlocked(url, resourceType) {
+        return this.isDomainBlocked(url) || this.blockedResourceTypes.includes(resourceType);
+    }
     async routeRequest(route) {
         const request = route.request();
         const url = request.url();
         const resourceType = request.resourceType();
         try {
-            const hostname = new URL(url).hostname.toLowerCase();
-            if (this.blockedDomains.some((domain) => hostname.includes(domain)) ||
-                this.blockedResourceTypes.includes(resourceType)) {
+            if (this.isBlocked(url, resourceType)) {
                 await route.abort("aborted");
             }
             else {
@@ -195,20 +207,42 @@ class ManagedBrowserInstance {
     canCreateMorePages(maxPagesPerContext) {
         return this.isHealthy && this.pages.size < maxPagesPerContext;
     }
-    async acquirePage() {
+    async acquirePage(send, fastMode = false) {
         if (!this.isHealthy) {
             throw new Error(`Browser instance ${this.id} is not healthy.`);
         }
+        const perCall = Boolean(send) || this.isolateBrowserContexts;
+        let isolated;
         try {
+            if (perCall) {
+                isolated = await this.createContext(send ? "offline" : "isolated");
+                if (send) {
+                    await isolated.routeWebSocket("**/*", (socket) => socket.close());
+                }
+                else {
+                    await isolated.route("**/*", (route) => this.routeRequest(route));
+                }
+            }
+            const context = isolated ?? this.context;
+            if (!context)
+                throw new Error("Missing browser context");
             const reusableBlankPage = this.connectedOverCDP
-                ? this.context.pages().find((candidate) => candidate.url() === "about:blank" && !this.pages.has(candidate))
+                ? context.pages().find((candidate) => candidate.url() === "about:blank" && !this.pages.has(candidate))
                 : undefined;
-            const page = reusableBlankPage || (await this.context.newPage());
+            const page = reusableBlankPage || (await context.newPage());
+            if (send) {
+                await installTransport(page, send, (url, type) => this.isBlocked(url, type) || (fastMode && FAST_MODE_RESOURCES.includes(type)));
+            }
+            if (isolated)
+                this.isolatedContexts.set(page, isolated);
             this.pages.add(page);
             this.metrics.pagesCreated++;
             this.metrics.activePages = this.pages.size;
             this.metrics.lastUsed = new Date();
             page.on("close", () => {
+                // Keep ownership until releasePage disposes the whole context.
+                if (this.isolatedContexts.has(page))
+                    return;
                 this.pages.delete(page);
                 this.metrics.activePages = this.pages.size;
                 this.metrics.lastUsed = new Date();
@@ -218,7 +252,8 @@ class ManagedBrowserInstance {
                     return;
                 console.warn(`Page crashed in instance ${this.id}, URL: ${page.url()}`);
                 this.metrics.errors++;
-                this.pages.delete(page); // Remove from active pages
+                if (!this.isolatedContexts.has(page))
+                    this.pages.delete(page);
                 this.metrics.activePages = this.pages.size;
                 this.isHealthy = false; // Mark instance as unhealthy due to page crash
                 this.metrics.isHealthy = false;
@@ -228,27 +263,49 @@ class ManagedBrowserInstance {
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            let retire = !perCall || !this.browser.isConnected();
+            if (isolated) {
+                try {
+                    await isolated.close();
+                }
+                catch {
+                    retire = true;
+                }
+            }
             console.error(`Failed to create new page in instance ${this.id}: ${message}`, error);
+            // Failed per-call setup does not invalidate other pages on this browser.
             this.metrics.errors++;
-            this.isHealthy = false;
-            this.metrics.isHealthy = false;
-            this.onDisconnect(this.id);
+            if (this.isHealthy && retire) {
+                this.isHealthy = false;
+                this.metrics.isHealthy = false;
+                this.onDisconnect(this.id);
+            }
             throw new Error(`Failed to create new page in instance ${this.id}: ${message}`);
         }
     }
     async releasePage(page) {
         if (!this.pages.has(page))
             return;
-        if (!page.isClosed()) {
+        const isolated = this.isolatedContexts.get(page);
+        this.isolatedContexts.delete(page);
+        if (isolated || !page.isClosed()) {
             try {
-                await page.close();
+                if (isolated)
+                    await isolated.close();
+                else
+                    await page.close();
             }
             catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 console.warn(`Error closing page in instance ${this.id}: ${message}`, error);
                 this.metrics.errors++;
-                // If page close fails, instance might still be usable, but flag it as potentially problematic
-                // Consider if this should mark instance unhealthy immediately
+                if (isolated && this.isHealthy) {
+                    // A failed disposal leaves the context alive. Retire its owner.
+                    this.isHealthy = false;
+                    this.metrics.isHealthy = false;
+                    this.pages.delete(page);
+                    this.onDisconnect(this.id);
+                }
             }
         }
         this.pages.delete(page);
@@ -335,13 +392,14 @@ export class PlaywrightBrowserPool {
     maxIdleTime;
     isCleaningUp = false;
     useHeadedMode;
-    blockedDomains;
+    isDomainBlocked;
     blockedResourceTypes;
     proxyConfig;
     launchOptions;
     cdpEndpoint;
     cdpConnectionOptions;
     browserDriver;
+    isolateBrowserContexts;
     static DEFAULT_BLOCKED_DOMAINS = [
         "doubleclick.net",
         "google-analytics.com",
@@ -386,10 +444,9 @@ export class PlaywrightBrowserPool {
         this.healthCheckInterval = config.healthCheckInterval ?? 60 * 1000;
         this.useHeadedMode = config.useHeadedMode ?? false;
         this.maxIdleTime = config.maxIdleTime ?? 5 * 60 * 1000;
-        this.blockedDomains =
-            config.blockedDomains && config.blockedDomains.length > 0
-                ? config.blockedDomains
-                : PlaywrightBrowserPool.DEFAULT_BLOCKED_DOMAINS;
+        this.isDomainBlocked = createDomainMatcher(config.blockedDomains && config.blockedDomains.length > 0
+            ? config.blockedDomains
+            : PlaywrightBrowserPool.DEFAULT_BLOCKED_DOMAINS);
         this.blockedResourceTypes =
             config.blockedResourceTypes && config.blockedResourceTypes.length > 0
                 ? config.blockedResourceTypes
@@ -399,6 +456,10 @@ export class PlaywrightBrowserPool {
         this.cdpEndpoint = config.cdpEndpoint;
         this.cdpConnectionOptions = config.cdpConnectionOptions;
         this.browserDriver = config.browserDriver ?? "playwright";
+        this.isolateBrowserContexts = config.isolateBrowserContexts ?? false;
+        if (this.isolateBrowserContexts && (this.cdpEndpoint || this.browserDriver !== "playwright")) {
+            throw new Error("Isolated contexts require a local Playwright browser");
+        }
     }
     async initialize() {
         if (this.browserDriver === "playwright" && !this.cdpEndpoint) {
@@ -456,13 +517,14 @@ export class PlaywrightBrowserPool {
         }
         const instance = new ManagedBrowserInstance({
             useHeadedMode: this.useHeadedMode,
-            blockedDomains: this.blockedDomains,
+            isDomainBlocked: this.isDomainBlocked,
             blockedResourceTypes: this.blockedResourceTypes,
             proxyConfig: this.proxyConfig,
             launchOptions: this.launchOptions,
             cdpEndpoint: this.cdpEndpoint,
             cdpConnectionOptions: this.cdpConnectionOptions,
             browserDriver: this.browserDriver,
+            isolateBrowserContexts: this.isolateBrowserContexts,
             onDisconnect: (instanceId) => {
                 this.handleUnexpectedDisconnect(instanceId);
             },
@@ -527,7 +589,7 @@ export class PlaywrightBrowserPool {
             await this.recoveryBarrier;
         }
     }
-    acquirePage() {
+    acquirePage(send, fastMode = false) {
         return this.acquireQueue.add(async () => {
             await this.waitForRecovery();
             if (this.isCleaningUp) {
@@ -571,13 +633,11 @@ export class PlaywrightBrowserPool {
             }
             // Now, bestInstance should be a valid ManagedBrowserInstance
             try {
-                const page = await bestInstance.acquirePage();
+                const page = await bestInstance.acquirePage(send, fastMode);
                 // page.on('close') and page.on('crash') are handled within ManagedBrowserInstance.acquirePage()
                 return page;
             }
             catch (error) {
-                // If page acquisition from the chosen instance fails, that instance would have marked itself unhealthy
-                // and called onDisconnect, which triggers the pool to re-evaluate. We should throw here.
                 const message = error instanceof Error ? error.message : String(error);
                 console.error(`Failed to acquire page from instance ${bestInstance.id} (it might have become unhealthy): ${message}`, error);
                 throw new Error(`Failed to acquire page from instance ${bestInstance.id}: ${message}`); // Re-throw to signal failure to the caller
@@ -626,7 +686,7 @@ export class PlaywrightBrowserPool {
         await instance.close(reason);
     }
     async releasePage(page) {
-        if (!page || page.isClosed())
+        if (!page)
             return;
         let ownerInstance;
         for (const instance of this.pool) {
@@ -650,7 +710,7 @@ export class PlaywrightBrowserPool {
                 // if the instance becomes critically unhealthy.
             }
         }
-        else {
+        else if (!page.isClosed()) {
             // Page not found in any managed instance, try to close it as a orphaned page.
             try {
                 await page.close();

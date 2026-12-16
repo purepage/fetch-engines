@@ -185,10 +185,11 @@ Every option from `PlaywrightEngineConfig` (consumed by `HybridEngine`) with def
 | `defaultFastMode`          | `true`       | Block non-critical assets and skip human simulation unless overridden.                                  |
 | `simulateHumanBehavior`    | `true`       | When not in fast mode, add delays and scrolling to avoid bot detection.                                 |
 | `maxBrowsers`              | `2`          | Highest number of Playwright browser instances kept in the pool.                                        |
+| `isolateBrowserContexts`   | `false`      | Create a fresh local Playwright context per page, verify certificates and bypass the result cache.      |
 | `maxPagesPerContext`       | `6`          | Pages opened per browser context before recycling it.                                                   |
 | `maxBrowserAge`            | `1200000`    | Milliseconds before a browser instance is torn down (20 minutes).                                       |
 | `healthCheckInterval`      | `60000`      | Pool health check frequency in ms.                                                                      |
-| `poolBlockedDomains`       | `[]`         | Domains blocked across every Playwright request (inherit pool defaults if empty).                       |
+| `poolBlockedDomains`       | `[]`         | Block hostnames or hostname globs. An empty list uses the pool defaults.                                |
 | `poolBlockedResourceTypes` | `[]`         | Resource types (e.g. `"image"`) blocked globally.                                                       |
 | `proxy`                    | `undefined`  | Per-browser proxy `{ server, username?, password? }`.                                                   |
 | `useHeadedMode`            | `false`      | Force every browser to launch with a visible window.                                                    |
@@ -224,6 +225,52 @@ await juno.cleanup();
 
 `patchright` launches a temporary persistent profile with the browser's native viewport and without custom user-agent or locale injection. It does not solve or submit CAPTCHAs. `cdpEndpoint` can instead attach Hybrid to an existing Chromium session or a managed browser endpoint; CDP mode preserves the endpoint's default context and cookies and uses a single pooled browser connection.
 
+### Filter browser requests by hostname
+
+A plain hostname in `poolBlockedDomains` matches that host and its subdomains. For example, `books.test` matches `shop.books.test` and leaves `ebooks.test` alone. A glob matches the entire hostname. Use `*.assets.test` to block subdomains while allowing `assets.test` itself.
+
+The engine normalises internationalised domain names and uses only the hostname of an HTTP or HTTPS URL. Both `https://books.test/path` and `books.test` apply to every path on that host and its subdomains. Invalid patterns raise a `TypeError` at construction with the zero-based index of the entry.
+
+### Supply a request transport
+
+Pass a `fetch` function to `fetchHTML` or `fetchContent` on `FetchEngine` or `HybridEngine`. Each call keeps its own transport through retries and HTTP fallbacks. This example serves a page and its script from memory.
+
+```ts
+import { HybridEngine, type FetchTransport } from "@purepageio/fetch-engines";
+
+const transport: FetchTransport = async (url) => {
+  switch (url) {
+    case "https://library.test/":
+      return new Response('<script src="/title.js"></script>', {
+        headers: { "content-type": "text/html" },
+      });
+    case "https://library.test/title.js":
+      return new Response('document.title = "Library"', {
+        headers: { "content-type": "text/javascript" },
+      });
+    default:
+      throw new Error("Unknown fixture");
+  }
+};
+
+const engine = new HybridEngine({
+  playwrightOnlyPatterns: ["library.test"],
+  useHttpFallback: false,
+});
+try {
+  const page = await engine.fetchHTML("https://library.test/", { fetch: transport });
+  console.log(page.title); // Library
+} finally {
+  await engine.cleanup();
+}
+```
+
+For network access, your transport must enforce your destination policy and verify TLS certificates. Honour `init.signal`. For HTTP requests with `redirect: "follow"`, check each hop. For browser requests with `redirect: "manual"`, return the redirect response unchanged. Chromium requests the next hop through the transport. A rejected resource request fails in the page.
+
+Calls with a custom transport bypass the result cache. Each render uses a fresh offline Chromium context. The engine supplies permitted page requests through the transport and blocks service workers and WebSockets. Keep independent network restrictions in place for untrusted pages.
+
+Use `isolateBrowserContexts: true` for fresh contexts without a custom transport. This option still allows direct browser networking. Both modes require locally launched Playwright browsers. With Patchright or an existing `cdpEndpoint` connection, `isolateBrowserContexts: true` raises `ERR_BROWSER_CONFIG` at construction. A per-call transport raises the same error if it needs to render a page.
+
 ## Error handling
 
 Failures raise a typed `FetchError` exposing `code`, `statusCode`, and the underlying error. Log these fields to diagnose issues quickly and tune your retry policy.
@@ -233,6 +280,7 @@ Failures raise a typed `FetchError` exposing `code`, `statusCode`, and the under
 - Explore the [`examples`](./examples) directory for scripts you can run end-to-end.
 - Ready-to-use TypeScript types ship with the package.
 - `pnpm test` runs the automated suite when you are ready to contribute.
+- `OFFLINE_BROWSER=1 pnpm test` includes the local Chromium fixtures. Install the browser first with `pnpm exec playwright install --only-shell chromium`.
 - `pnpm test:live:smoke` runs the browser-backed live smoke suite, including markdown fetch checks for `https://www.bhp.com/` and the Juno Pure Devotion product page. The Juno probe is observe-only in ordinary CI because a hosted runner's network reputation is outside the library's control. Maintainers can explicitly enable a configured, provider-neutral `LIVE_CDP_ENDPOINT` when manually dispatching the workflow.
 - `pnpm eval:auto-render` runs a live Hybrid-vs-HTTP quality matrix across docs, government, knowledge, marketing, commerce, and access-guarded pages, using a stable gated core plus observe-only sentinels for harder domains.
 - `pnpm test:live:auto-render` runs the same hypothesis as a Vitest live test (`LIVE_NETWORK=1`) in a Node environment so it exercises the real network/browser stack instead of `jsdom`.

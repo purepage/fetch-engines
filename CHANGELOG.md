@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0]
+
+### Added
+
+- Added a per-call `fetch` transport to `fetchHTML` and `fetchContent` on `FetchEngine` and `HybridEngine`. Retries, HTTP fallbacks and browser resources use the same transport.
+- Added `isolateBrowserContexts` for fresh local Playwright contexts with certificate checks and no shared result cache. The engine rejects this option at construction time with Patchright or an existing CDP connection. Custom transports automatically use isolated offline contexts for rendering.
+
+### Fixed
+
+- `HybridEngine` now reports `ERR_BROWSER_CONFIG` when a custom transport needs an unsupported browser to render an incomplete page.
+- A failed isolated context setup leaves other renders on the same browser running when the browser is connected and cleanup succeeds.
+- Browser domain filters now match whole hostnames and subdomains. Globs match the full hostname, and internationalised names and HTTP(S) URLs are normalised before matching.
+
+## [0.14.1] - 2026-10-23
+
 ### Security
 
 - Upgrade Axios from `1.14.0` to `1.20.0`, remove the Axios overrides/resolutions and redundant `@types/axios` stub
@@ -14,24 +29,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgrade Vitest to 4.1.12 and refresh transitive lockfile dependencies to address current runtime and development dependency advisories without overrides or suppressions
 - Pin repository development to Node.js 22.23.4, the latest Node 22 security release, and align Node type definitions with Node 22
 
+### Fixed
+
+- Preserve optional Zod fields by retaining non-strict OpenAI JSON schemas, adapt finish-reason handling to SDK 6, and pass the GPT-5 reasoning-effort option using the supported SDK field
+- Recognise mixed-case HTTP content types in the Axios content fallback so HTML responses return text and extracted titles
+
+## [0.14.0] - 2026-08-14
+
 ### Changed
 
-- Bump the package version to `0.14.1` for these fixes. No release is published by this change
-- Repository development and CI now require pnpm 11 or newer, and pnpm workspace settings are defined in `pnpm-workspace.yaml` for pnpm 11 compatibility
-- Bumped the package version to `0.14.0`
 - Automatic verification waits are now passive: the engine lets the browser run the interstitial before inspecting the DOM, avoiding polling that can become an automation signal
 
 ### Added
 
-- `HybridEngine` now uses a full, non-fast Playwright pass for detected verification pages, waits up to the configurable `challengeWaitMs` (default: 5000 ms) for automatic JavaScript checks to clear, and never caches an unresolved challenge response. CAPTCHA widgets are not solved or submitted automatically.
 - Added the opt-in `browserDriver: "patchright"` backend for Chromium-level automation leak patches while preserving standard Playwright as the default
 - Added `cdpEndpoint` and `cdpConnectionOptions` so Hybrid can reuse the default context and cookies of an existing or managed Chromium browser
 - Added the exact Juno Pure Devotion product URL to the CI live browser smoke suite
 
 ### Fixed
 
-- Preserve optional Zod fields by retaining non-strict OpenAI JSON schemas, adapt finish-reason handling to SDK 6, and pass the GPT-5 reasoning-effort option using the supported SDK field
-- Recognise mixed-case HTTP content types in the Axios content fallback so HTML responses return text and extracted titles
 - Patchright now follows its recommended persistent Chrome-context setup with a native viewport and no fingerprint injection
 - Browser-pool creation is now serialized across initialization, acquisition, health checks, and disconnect recovery so overlapping replacements cannot exceed `maxBrowsers`
 - Successful automatic verification is detected before rendered-DOM polling, while ordinary HTML 403, 429, and 503 responses fail immediately without challenge waits or retries
@@ -40,13 +56,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Live browser CI scopes optional CDP credentials to the requested probe, installs both Chromium and Chrome, and Patchright cleanup now preserves HTTPS-error compatibility while removing failed persistent profiles before replacement
 - Live HTTP behavior checks now use `httpbingo.org` after `httpbin.org` returned service-wide 503 responses in GitHub Actions
 - Markdown conversion now falls back to the typed JavaScript converter when the native Rust converter panics on malformed real-world DOM, preserving Markdown output for the Juno product page
+
+## [0.13.0] - 2026-08-07
+
+### Changed
+
+- Repository development and CI now require pnpm 11 or newer, and pnpm workspace settings are defined in `pnpm-workspace.yaml` for pnpm 11 compatibility
+
+## [0.12.1] - 2026-08-07
+
+### Added
+
+- `HybridEngine` now uses a full, non-fast Playwright pass for detected verification pages, waits up to the configurable `challengeWaitMs` (default: 5000 ms) for automatic JavaScript checks to clear, and never caches an unresolved challenge response. CAPTCHA widgets are not solved or submitted automatically.
+
+### Fixed
+
 - Playwright no longer caches unresolved verification pages when the requested output is Markdown
-- Added `pnpm.minimumReleaseAge=1440` to block installs of newly published packages that are less than 24 hours old
+
+## [0.11.0] - 2026-04-22
+
+### Fixed
+
 - Live browser eval scripts now force Vitest to use a Node environment, avoiding `jsdom`-specific network/preflight behavior in GitHub Actions
 - Marked the DVA pension rates live eval baseline as optional so runner-specific HTTP flakiness does not fail the gated static pass-rate check when Hybrid extraction still succeeds
 - Added a dedicated `pnpm test:live:smoke` command and workflow step so CI runs the live smoke suite separately from the auto-render gate
 - Added `https://www.bhp.com/` to the live smoke suite to cover markdown extraction for a real marketing site in the browser-enabled pipeline
 - `FetchEngine` now aborts stalled HTTP requests after the default timeout, and `HybridEngine` now falls back immediately on those timeouts instead of retrying the stalled HTTP path
+
+## [0.10.3] - 2026-03-31
+
+### Changed
+
+- Added `pnpm.minimumReleaseAge=1440` to block installs of newly published packages that are less than 24 hours old
 
 ## [0.10.2] - 2026-03-11
 
@@ -186,7 +227,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - (Previous releases - add as needed)
 
-[Unreleased]: https://github.com/purepage/fetch-engines/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/purepage/fetch-engines/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/purepage/fetch-engines/compare/v0.14.1...v0.15.0
+[0.14.1]: https://github.com/purepage/fetch-engines/compare/v0.14.0...v0.14.1
+[0.14.0]: https://github.com/purepage/fetch-engines/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/purepage/fetch-engines/compare/v0.12.1...v0.13.0
+[0.12.1]: https://github.com/purepage/fetch-engines/compare/v0.11.0...v0.12.1
 [0.11.0]: https://github.com/purepage/fetch-engines/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/purepage/fetch-engines/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/purepage/fetch-engines/compare/v0.10.1...v0.10.2

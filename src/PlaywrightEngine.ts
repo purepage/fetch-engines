@@ -5,8 +5,10 @@ import type {
   BrowserMetrics,
   PlaywrightEngineConfig,
   FetchOptions,
+  FetchTransport,
 } from "./types.js";
 import type { IEngine } from "./IEngine.js";
+import { createDomainMatcher, FAST_MODE_RESOURCES } from "./browser/request-filter.js";
 import { PlaywrightBrowserPool } from "./browser/PlaywrightBrowserPool.js";
 import PQueue from "p-queue";
 import type {
@@ -62,6 +64,55 @@ interface ChallengeAwareNavigationResult {
 
 class NonRetryableHttpError extends FetchError {}
 
+type HtmlRequest = ResolvedPlaywrightEngineConfig & { fastMode: boolean; fetch?: FetchTransport };
+type ContentRequest = Pick<
+  HtmlRequest,
+  "fastMode" | "fetch" | "headers" | "retryDelay" | "maxRetries" | "useHttpFallback" | "useHeadedMode"
+>;
+
+async function fallbackGet(
+  url: string,
+  headers: Record<string, string>,
+  responseType: "text" | "arraybuffer",
+  send?: FetchTransport
+) {
+  const options = { headers: { ...COMMON_HEADERS, ...headers }, timeout: DEFAULT_HTTP_TIMEOUT };
+  if (!send) {
+    const response = await axios.get<string | Buffer>(url, {
+      ...options,
+      maxRedirects: MAX_REDIRECTS,
+      responseType,
+      decompress: true,
+    });
+    return {
+      data: response.data,
+      contentType: response.headers["content-type"],
+      url: String(response.request?.res?.responseUrl || response.config.url || url),
+      status: response.status,
+    };
+  }
+  const response = await send(url, {
+    headers: options.headers,
+    signal: AbortSignal.timeout(options.timeout),
+    redirect: "follow",
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new FetchError(
+      `HTTP error status received: ${response.status}`,
+      "ERR_HTTP_ERROR",
+      undefined,
+      response.status
+    );
+  }
+  return {
+    data: responseType === "text" ? await response.text() : Buffer.from(await response.arrayBuffer()),
+    contentType: response.headers.get("content-type"),
+    url: response.url || url,
+    status: response.status,
+  };
+}
+
 // Simple in-memory cache with expiration
 interface CacheEntry {
   result: HTMLFetchResult;
@@ -95,6 +146,7 @@ export class PlaywrightEngine implements IEngine {
   private readonly queue: PQueue;
   private readonly cache: Map<string, CacheEntry> = new Map();
   private readonly config: ResolvedPlaywrightEngineConfig;
+  private readonly isDomainBlocked: (url: string) => boolean;
 
   // Browser pooling safety flags
   private initializingBrowserPool: boolean = false;
@@ -129,6 +181,7 @@ export class PlaywrightEngine implements IEngine {
     cdpEndpoint: undefined,
     cdpConnectionOptions: undefined,
     browserDriver: "playwright",
+    isolateBrowserContexts: false,
   };
 
   /**
@@ -140,7 +193,22 @@ export class PlaywrightEngine implements IEngine {
   constructor(config: PlaywrightEngineConfig = {}) {
     // Merge provided config with defaults
     this.config = { ...PlaywrightEngine.DEFAULT_CONFIG, ...config };
+    this.config.poolBlockedDomains ??= [];
+    this.isDomainBlocked = createDomainMatcher(this.config.poolBlockedDomains);
+    if (this.config.isolateBrowserContexts) {
+      this.requireLocalBrowser();
+      this.config.cacheTTL = 0;
+    }
     this.queue = new PQueue({ concurrency: this.config.concurrentPages });
+  }
+
+  private requireLocalBrowser(): void {
+    if (this.config.cdpEndpoint || this.config.browserDriver !== "playwright") {
+      throw new FetchError(
+        "Custom transports and isolated contexts require a local Playwright browser",
+        "ERR_BROWSER_CONFIG"
+      );
+    }
   }
 
   /**
@@ -181,6 +249,7 @@ export class PlaywrightEngine implements IEngine {
         cdpEndpoint: this.config.cdpEndpoint,
         cdpConnectionOptions: this.config.cdpConnectionOptions,
         browserDriver: this.config.browserDriver,
+        isolateBrowserContexts: this.config.isolateBrowserContexts,
       });
       await this.browserPool.initialize();
     } catch (error) {
@@ -193,35 +262,28 @@ export class PlaywrightEngine implements IEngine {
   }
 
   /**
-   * Fallback method using simple HTTP requests via Axios.
+   * Fetch HTML using the request transport or the default Axios client.
    * Ensures return type matches HTMLFetchResult.
    */
   private async fetchHTMLWithHttpFallback(
     url: string,
-    headers: Record<string, string> = {},
-    markdown: boolean = this.config.markdown
+    { headers, markdown, fetch }: HtmlRequest
   ): Promise<HTMLFetchResult> {
     try {
-      const response = await axios.get(url, {
-        headers: { ...COMMON_HEADERS, ...headers }, // Merge provided headers with common headers
-        maxRedirects: MAX_REDIRECTS,
-        timeout: DEFAULT_HTTP_TIMEOUT,
-        responseType: "text",
-        // Decompress response automatically
-        decompress: true,
-      });
+      const response = await fallbackGet(url, headers, "text", fetch);
+      const originalHtml = response.data.toString();
 
       // Extract title using regex (more robust version needed for real HTML)
       // For testing, handle simple cases like <html>Title</html>
-      const titleMatch = response.data.match(REGEX_TITLE_TAG);
+      const titleMatch = originalHtml.match(REGEX_TITLE_TAG);
       let title = titleMatch ? titleMatch[1].trim() : "";
       // Simple fallback for testing mocks like <html>Fallback OK</html>
-      if (!title && REGEX_SIMPLE_HTML_TITLE_FALLBACK.test(response.data)) {
-        title = response.data.replace(REGEX_SANITIZE_HTML_TAGS, "").trim();
+      if (!title && REGEX_SIMPLE_HTML_TITLE_FALLBACK.test(originalHtml)) {
+        title = originalHtml.replace(REGEX_SANITIZE_HTML_TAGS, "").trim();
       }
 
       // Basic check for challenge pages
-      const lowerHtml = response.data.toLowerCase();
+      const lowerHtml = originalHtml.toLowerCase();
       const isChallengeOrBot = REGEX_CHALLENGE_PAGE_KEYWORDS.test(lowerHtml);
 
       if (isChallengeOrBot) {
@@ -229,7 +291,6 @@ export class PlaywrightEngine implements IEngine {
         throw new FetchError("Received challenge page via HTTP fallback", "ERR_CHALLENGE_PAGE");
       }
 
-      const originalHtml = response.data;
       let finalContent = originalHtml;
       let finalContentType: "html" | "markdown" = "html";
 
@@ -238,12 +299,9 @@ export class PlaywrightEngine implements IEngine {
         try {
           const converter = new MarkdownConverter();
           finalContent = converter.convert(originalHtml, {
-            baseUrl: response.request?.res?.responseUrl || response.config.url || url,
+            baseUrl: response.url,
           });
-          finalContent = injectSourceUrl(
-            finalContent,
-            response.request?.res?.responseUrl || response.config.url || url
-          );
+          finalContent = injectSourceUrl(finalContent, response.url);
           finalContentType = "markdown";
         } catch (conversionError) {
           console.error(`Markdown conversion failed for ${url} (HTTP fallback):`, conversionError);
@@ -255,7 +313,7 @@ export class PlaywrightEngine implements IEngine {
         content: finalContent,
         contentType: finalContentType,
         title: title, // title is extracted from original HTML
-        url: response.request?.res?.responseUrl || response.config.url || url,
+        url: response.url,
         isFromCache: false,
         statusCode: response.status,
         error: undefined,
@@ -531,10 +589,8 @@ export class PlaywrightEngine implements IEngine {
    * @returns A Promise resolving to an HTMLFetchResult object.
    * @throws {FetchError} If the fetch fails after all retries or encounters critical errors.
    */
-  async fetchHTML(
-    url: string,
-    options: FetchOptions & { markdown?: boolean; spaMode?: boolean } = {} // options includes headers?
-  ): Promise<HTMLFetchResult> {
+  async fetchHTML(url: string, options: FetchOptions = {}): Promise<HTMLFetchResult> {
+    if (options.fetch) this.requireLocalBrowser();
     const constructorHeaders = this.config.headers || {};
     const requestSpecificHeaders = options.headers || {};
     const effectiveHeaders = { ...constructorHeaders, ...requestSpecificHeaders };
@@ -544,14 +600,10 @@ export class PlaywrightEngine implements IEngine {
       markdown: options.markdown === undefined ? this.config.markdown : options.markdown,
       fastMode: options.fastMode === undefined ? this.config.defaultFastMode : options.fastMode,
       spaMode: options.spaMode === undefined ? this.config.spaMode : options.spaMode,
-      headers: effectiveHeaders, // Ensure effectiveHeaders are part of the config for _fetchRecursive
-      // Ensure all fields expected by _fetchRecursive's currentConfig are present
-      // Most come from this.config, which is ResolvedPlaywrightEngineConfig
-      // Check if playwrightOnlyPatterns is needed in _fetchRecursive context (likely not)
+      headers: effectiveHeaders,
+      fetch: options.fetch,
     };
-    // The type of fetchConfig will need to accommodate 'headers'.
-    // ResolvedPlaywrightEngineConfig already has 'headers', so this should be fine if fetchConfig is typed as such.
-    return this._fetchRecursive(url, fetchConfig as Parameters<typeof this._fetchRecursive>[1], 0);
+    return this._fetchRecursive(url, fetchConfig, 0);
   }
 
   /**
@@ -562,21 +614,7 @@ export class PlaywrightEngine implements IEngine {
    * @param currentConfig Current fetch configuration
    * @returns Cached result or null if not found/needs re-fetch.
    */
-  private _handleCacheCheck(
-    url: string,
-    currentConfig: Required<
-      FetchOptions & {
-        markdown: boolean;
-        retryDelay: number;
-        maxRetries: number;
-        useHttpFallback: boolean;
-        useHeadedModeFallback: boolean;
-        useHeadedMode: boolean;
-        spaRenderDelayMs: number;
-        headers?: Record<string, string>; // Add headers here
-      }
-    >
-  ): HTMLFetchResult | null {
+  private _handleCacheCheck(url: string, currentConfig: HtmlRequest): HTMLFetchResult | null {
     const cachedResult = this.checkCache(url);
     if (cachedResult) {
       // Check if markdown conversion is needed or if there's a type mismatch
@@ -623,25 +661,15 @@ export class PlaywrightEngine implements IEngine {
    * @returns A Promise resolving to an HTMLFetchResult if successful, or null if fallback is skipped or a challenge page is encountered.
    * @throws {FetchError} If the HTTP fallback itself fails with an unrecoverable error.
    */
-  private async _attemptHttpFallback(
-    url: string,
-    currentConfig: Required<
-      FetchOptions & {
-        markdown: boolean;
-        useHttpFallback: boolean;
-        headers?: Record<string, string>; // Add headers here
-        // other properties are not directly used by this helper but are part of the type
-      }
-    >
-  ): Promise<HTMLFetchResult | null> {
+  private async _attemptHttpFallback(url: string, currentConfig: HtmlRequest): Promise<HTMLFetchResult | null> {
     if (!currentConfig.useHttpFallback) {
       return null;
     }
 
     try {
-      const httpResult = await this.fetchHTMLWithHttpFallback(url, currentConfig.headers, currentConfig.markdown);
+      const httpResult = await this.fetchHTMLWithHttpFallback(url, currentConfig);
       // If successful, cache it (addToCache handles TTL check)
-      this.addToCache(url, httpResult);
+      if (!currentConfig.fetch) this.addToCache(url, httpResult);
       return httpResult;
     } catch (httpError: unknown) {
       if (httpError instanceof FetchError && httpError.code === "ERR_CHALLENGE_PAGE") {
@@ -712,24 +740,13 @@ export class PlaywrightEngine implements IEngine {
    */
   private async _fetchRecursive(
     url: string,
-    currentConfig: Required<
-      FetchOptions & {
-        markdown: boolean;
-        retryDelay: number;
-        maxRetries: number;
-        useHttpFallback: boolean;
-        useHeadedModeFallback: boolean;
-        useHeadedMode: boolean;
-        spaRenderDelayMs: number;
-        headers?: Record<string, string>; // Add headers here
-      }
-    >,
+    currentConfig: HtmlRequest,
     retryAttempt: number
   ): Promise<HTMLFetchResult> {
     const isSpaMode = currentConfig.spaMode;
 
     // 1. Cache Check (only on the very first attempt)
-    if (retryAttempt === 0) {
+    if (retryAttempt === 0 && !currentConfig.fetch) {
       const cachedResult = this._handleCacheCheck(url, currentConfig);
       if (cachedResult) {
         return cachedResult;
@@ -754,24 +771,14 @@ export class PlaywrightEngine implements IEngine {
 
       // browserPool is guaranteed to be non-null here by _ensureBrowserPoolInitialized
       // The non-null assertion operator (!) is safe to use here.
-      const result = await this.queue.add(() =>
-        this.fetchWithPlaywright(
-          url,
-          this.browserPool!,
-          currentConfig.fastMode, // Pass the current fastMode setting
-          currentConfig.markdown,
-          isSpaMode,
-          currentConfig.spaRenderDelayMs,
-          currentConfig.headers // Pass effective headers
-        )
-      );
+      const result = await this.queue.add(() => this.fetchWithPlaywright(url, this.browserPool!, currentConfig));
 
       if (!result) {
         // Should not happen if fetchWithPlaywright resolves, but good to check.
         throw new FetchError("Playwright fetch queued but no result returned.", "ERR_QUEUE_NO_RESULT");
       }
 
-      this.addToCache(url, result); // Cache successful Playwright result
+      if (!currentConfig.fetch) this.addToCache(url, result); // Cache successful Playwright result
       return result;
     } catch (error: unknown) {
       if (error instanceof NonRetryableHttpError) {
@@ -835,16 +842,13 @@ export class PlaywrightEngine implements IEngine {
   private async fetchWithPlaywright(
     url: string,
     pool: PlaywrightBrowserPool,
-    fastMode: boolean, // This is the "requested" fastMode
-    convertToMarkdown: boolean,
-    isSpaMode: boolean, // Added isSpaMode parameter
-    spaRenderDelayMs: number, // Added spaRenderDelayMs parameter
-    headers?: Record<string, string> // Added headers parameter
+    { fastMode, markdown: convertToMarkdown, spaMode: isSpaMode, spaRenderDelayMs, headers, fetch: send }: HtmlRequest
   ): Promise<HTMLFetchResult> {
+    const actualFastMode = !isSpaMode && fastMode;
     let page: Page | null = null;
     try {
       try {
-        page = await pool.acquirePage();
+        page = await pool.acquirePage(send, actualFastMode);
       } catch (acquireError: unknown) {
         if (acquireError instanceof FetchError) throw acquireError;
         const message = acquireError instanceof Error ? acquireError.message : String(acquireError);
@@ -855,9 +859,7 @@ export class PlaywrightEngine implements IEngine {
         );
       }
 
-      // If SPA mode is active, force fastMode to false to ensure all resources load
-      const actualFastMode = isSpaMode ? false : fastMode;
-      await this.applyBlockingRules(page, actualFastMode);
+      if (!send) await this.applyBlockingRules(page, actualFastMode);
 
       // Set extra HTTP headers before navigation
       if (headers && Object.keys(headers).length > 0) {
@@ -1075,7 +1077,7 @@ export class PlaywrightEngine implements IEngine {
 
   private async applyBlockingRules(page: Page, fastMode: boolean): Promise<void> {
     const blockedResources = fastMode
-      ? this.config.poolBlockedResourceTypes.concat(["image", "font", "stylesheet", "media"])
+      ? this.config.poolBlockedResourceTypes.concat(FAST_MODE_RESOURCES)
       : this.config.poolBlockedResourceTypes;
     const blockedDomains = this.config.poolBlockedDomains;
 
@@ -1092,11 +1094,7 @@ export class PlaywrightEngine implements IEngine {
           }
 
           // Block by domain pattern
-          if (
-            blockedDomains.some((pattern) =>
-              new RegExp(pattern.replace(/\./g, "\\.").replace(/\*/g, ".*")).test(requestUrl)
-            )
-          ) {
+          if (this.isDomainBlocked(requestUrl)) {
             return route.abort();
           }
 
@@ -1172,24 +1170,15 @@ export class PlaywrightEngine implements IEngine {
    * @throws {FetchError} If the fetch operation fails after all retries.
    */
   async fetchContent(url: string, options: ContentFetchOptions = {}): Promise<ContentFetchResult> {
+    if (options.fetch) this.requireLocalBrowser();
     // Build current config by merging defaults with per-request options
-    const currentConfig: Required<
-      ContentFetchOptions & {
-        retryDelay: number;
-        maxRetries: number;
-        useHttpFallback: boolean;
-        useHeadedModeFallback: boolean;
-        useHeadedMode: boolean;
-        cacheTTL: number;
-      }
-    > = {
+    const currentConfig: ContentRequest = {
       // From engine defaults
       retryDelay: this.config.retryDelay,
       maxRetries: this.config.maxRetries,
       useHttpFallback: this.config.useHttpFallback,
-      useHeadedModeFallback: this.config.useHeadedModeFallback,
       useHeadedMode: this.config.useHeadedMode,
-      cacheTTL: this.config.cacheTTL,
+      fetch: options.fetch,
       // From per-request options
       fastMode: options.fastMode !== undefined ? options.fastMode : this.config.defaultFastMode,
       headers: options.headers || this.config.headers || {},
@@ -1197,7 +1186,7 @@ export class PlaywrightEngine implements IEngine {
 
     // Check cache first
     const cacheKey = `content_${url}`;
-    const cachedResult = this.checkContentCache(cacheKey);
+    const cachedResult = !currentConfig.fetch && this.checkContentCache(cacheKey);
     if (cachedResult) {
       return cachedResult;
     }
@@ -1206,7 +1195,7 @@ export class PlaywrightEngine implements IEngine {
     const result = await this._fetchContentRecursive(url, currentConfig, 0);
 
     // Cache successful result
-    if (result && !result.error) {
+    if (!currentConfig.fetch && result && !result.error) {
       this.addContentToCache(cacheKey, result);
     }
 
@@ -1262,16 +1251,7 @@ export class PlaywrightEngine implements IEngine {
    */
   private async _fetchContentRecursive(
     url: string,
-    currentConfig: Required<
-      ContentFetchOptions & {
-        retryDelay: number;
-        maxRetries: number;
-        useHttpFallback: boolean;
-        useHeadedModeFallback: boolean;
-        useHeadedMode: boolean;
-        cacheTTL: number;
-      }
-    >,
+    currentConfig: ContentRequest,
     retryAttempt: number
   ): Promise<ContentFetchResult> {
     try {
@@ -1298,12 +1278,7 @@ export class PlaywrightEngine implements IEngine {
       }
 
       // Use Playwright to fetch content
-      return await this.fetchContentWithPlaywright(
-        url,
-        this.browserPool,
-        currentConfig.fastMode,
-        currentConfig.headers
-      );
+      return await this.fetchContentWithPlaywright(url, this.browserPool, currentConfig);
     } catch (error: unknown) {
       if (error instanceof NonRetryableHttpError) {
         throw error;
@@ -1326,20 +1301,13 @@ export class PlaywrightEngine implements IEngine {
    */
   private async _attemptContentHttpFallback(
     url: string,
-    currentConfig: Required<ContentFetchOptions & { useHttpFallback: boolean; headers?: Record<string, string> }>
+    currentConfig: ContentRequest
   ): Promise<ContentFetchResult | null> {
     if (!currentConfig.useHttpFallback) return null;
 
     try {
-      const response = await axios.get(url, {
-        headers: { ...COMMON_HEADERS, ...currentConfig.headers },
-        maxRedirects: MAX_REDIRECTS,
-        timeout: DEFAULT_HTTP_TIMEOUT,
-        responseType: "arraybuffer", // Get raw binary data
-        decompress: true,
-      });
-
-      const contentType = String(response.headers["content-type"] || "application/octet-stream");
+      const response = await fallbackGet(url, currentConfig.headers, "arraybuffer", currentConfig.fetch);
+      const contentType = String(response.contentType || "application/octet-stream");
       const normalizedContentType = contentType.toLowerCase();
 
       // Determine if content is text-based
@@ -1369,7 +1337,7 @@ export class PlaywrightEngine implements IEngine {
         content,
         contentType,
         title,
-        url: response.request?.res?.responseUrl || response.config.url || url,
+        url: response.url,
         isFromCache: false,
         statusCode: response.status,
         error: undefined,
@@ -1391,12 +1359,11 @@ export class PlaywrightEngine implements IEngine {
   private async fetchContentWithPlaywright(
     url: string,
     pool: PlaywrightBrowserPool,
-    fastMode: boolean,
-    headers?: Record<string, string>
+    { fastMode, headers, fetch: send }: ContentRequest
   ): Promise<ContentFetchResult> {
     let page: Page | null = null;
     try {
-      page = await pool.acquirePage();
+      page = await pool.acquirePage(send, fastMode);
 
       // Set headers if provided
       if (headers && Object.keys(headers).length > 0) {
@@ -1404,7 +1371,7 @@ export class PlaywrightEngine implements IEngine {
       }
 
       // Apply resource blocking for fast mode
-      if (fastMode) {
+      if (!send && fastMode) {
         await this.applyBlockingRules(page, fastMode);
       }
 

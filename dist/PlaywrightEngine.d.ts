@@ -15,6 +15,7 @@ export declare class PlaywrightEngine implements IEngine {
     private readonly queue;
     private readonly cache;
     private readonly config;
+    private readonly isDomainBlocked;
     private initializingBrowserPool;
     private isUsingHeadedMode;
     private headedFallbackSites;
@@ -26,12 +27,13 @@ export declare class PlaywrightEngine implements IEngine {
      *               See `PlaywrightEngineConfig` for details.
      */
     constructor(config?: PlaywrightEngineConfig);
+    private requireLocalBrowser;
     /**
      * Initialize the browser pool with improved error handling and mode switching.
      */
     private initializeBrowserPool;
     /**
-     * Fallback method using simple HTTP requests via Axios.
+     * Fetch HTML using the request transport or the default Axios client.
      * Ensures return type matches HTMLFetchResult.
      */
     private fetchHTMLWithHttpFallback;
@@ -61,10 +63,7 @@ export declare class PlaywrightEngine implements IEngine {
      * @returns A Promise resolving to an HTMLFetchResult object.
      * @throws {FetchError} If the fetch fails after all retries or encounters critical errors.
      */
-    fetchHTML(url: string, options?: FetchOptions & {
-        markdown?: boolean;
-        spaMode?: boolean;
-    }): Promise<HTMLFetchResult>;
+    fetchHTML(url: string, options?: FetchOptions): Promise<HTMLFetchResult>;
     /**
      * Helper to check cache and potentially return a cached result.
      * Handles logic for re-fetching if cache is stale or content type mismatch for markdown.

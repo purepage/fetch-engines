@@ -142,7 +142,8 @@ export interface PlaywrightEngineConfig {
      */
     healthCheckInterval?: number;
     /**
-     * List of domain glob patterns to block requests to. Overrides pool default.
+     * Hostnames block the host and its subdomains. Patterns with * match the
+     * entire hostname. HTTP(S) URLs use only their hostname. Overrides pool defaults.
      * Passed to PlaywrightBrowserPool.
      * @default [] (uses pool's defaults)
      */
@@ -223,6 +224,11 @@ export interface PlaywrightEngineConfig {
      */
     browserDriver?: PlaywrightBrowserDriver;
     /**
+     * Use a fresh local Playwright context for each page and bypass the result cache.
+     * Construction fails with ERR_BROWSER_CONFIG for Patchright or an existing CDP connection.
+     */
+    isolateBrowserContexts?: boolean;
+    /**
      * Attach to an existing Chromium browser over the Chrome DevTools Protocol
      * instead of launching a Playwright-managed browser.
      *
@@ -238,9 +244,18 @@ export interface PlaywrightEngineConfig {
     headers?: Record<string, string>;
 }
 /**
+ * Enforce the caller's destination policy and verify TLS certificates for
+ * every request, including each redirect hop when `init.redirect` is "follow".
+ * Honour `init.signal`. When `init.redirect` is "manual", return redirects
+ * unchanged so the browser requests the next hop through this transport.
+ */
+export type FetchTransport = (url: string, init: RequestInit) => Promise<Response>;
+/**
  * Options that can be passed per-request to engine.fetchHTML().
  */
 export interface FetchOptions {
+    /** Use this transport for HTTP and browser requests, bypassing the result cache. */
+    fetch?: FetchTransport;
     /** Overrides the engine's defaultFastMode for this specific request. (Playwright/Hybrid only) */
     fastMode?: boolean;
     /** Overrides the engine's markdown setting for this specific request. (Playwright/Hybrid only) */
@@ -255,6 +270,8 @@ export interface FetchOptions {
  * Mimics standard fetch behavior with minimal processing.
  */
 export interface ContentFetchOptions {
+    /** Use this transport for HTTP and browser requests, bypassing the result cache. */
+    fetch?: FetchTransport;
     /** Optional headers to include in the request. */
     headers?: Record<string, string>;
     /** Overrides the engine's defaultFastMode for this specific request. (Playwright/Hybrid only) */

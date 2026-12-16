@@ -9,6 +9,7 @@ export type {
   ContentFetchOptions,
   ContentFetchResult,
   FetchOptions,
+  FetchTransport,
   HTMLFetchResult,
   PlaywrightBrowserDriver,
   PlaywrightEngineConfig,
