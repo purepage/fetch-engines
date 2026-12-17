@@ -148,7 +148,7 @@ describe("StructuredContentEngine with the real AI SDK", () => {
       model: "provider/model-name",
       apiConfig: {
         apiKey: "compatible-test-key",
-        baseURL: "https://llm.example.test/v1/",
+        baseURL: "https://llm.example.test/v1///",
         headers: { "X-Provider-Context": "integration-test" },
       },
     });

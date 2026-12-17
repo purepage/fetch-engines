@@ -134,21 +134,10 @@ ${customPrompt ? `\nAdditional context: ${customPrompt}` : ""}
 Content to analyze:
 ${result.content}`;
         const modelConfig = this.getModelConfig(model);
-        // Build headers - for OpenAI-compatible providers, don't add Authorization header
-        // as createOpenAICompatible handles it via apiKey parameter
-        const normalizedBaseURL = apiConfig.baseURL?.replace(/\/+$/, "");
-        const defaultOpenAIBaseURL = "https://api.openai.com/v1";
-        const isOpenAICompatible = normalizedBaseURL && normalizedBaseURL !== defaultOpenAIBaseURL;
-        const headers = {
-            ...(apiConfig.headers ?? {}),
-            // Only add Authorization header for standard OpenAI API
-            // OpenAI-compatible providers handle auth via apiKey parameter in createOpenAICompatible
-            ...(!isOpenAICompatible && !apiConfig.headers?.Authorization ? { Authorization: `Bearer ${apiKey}` } : {}),
-        };
         const openai = this.getOpenAIProvider({
             apiKey,
             baseURL: apiConfig.baseURL,
-            headers,
+            headers: { ...apiConfig.headers },
         });
         try {
             const aiResult = await generateObject({
@@ -177,7 +166,7 @@ ${result.content}`;
                 const expectedKeys = schema instanceof z.ZodObject ? Object.keys(schema.shape) : [];
                 if (error.text) {
                     // Try to parse and format the JSON response if possible
-                    let formattedResponse = error.text;
+                    let formattedResponse;
                     let hasWeirdKeys = false;
                     let receivedKeys = [];
                     try {
@@ -257,9 +246,13 @@ ${result.content}`;
         }
     }
     getOpenAIProvider(params) {
-        const normalizedBaseURL = params.baseURL?.replace(/\/+$/, "");
-        const defaultOpenAIBaseURL = "https://api.openai.com/v1";
-        if (normalizedBaseURL && normalizedBaseURL !== defaultOpenAIBaseURL) {
+        const baseURL = params.baseURL ?? "";
+        let end = baseURL.length;
+        while (end > 0 && baseURL[end - 1] === "/")
+            end--;
+        const normalizedBaseURL = baseURL.slice(0, end);
+        if (normalizedBaseURL && normalizedBaseURL !== "https://api.openai.com/v1") {
+            // Compatible providers add their own authentication from apiKey.
             return createOpenAICompatible({
                 name: "openai-compatible",
                 apiKey: params.apiKey,
@@ -267,6 +260,8 @@ ${result.content}`;
                 headers: params.headers,
             });
         }
+        if (!params.headers.Authorization)
+            params.headers.Authorization = `Bearer ${params.apiKey}`;
         return createOpenAI({
             apiKey: params.apiKey,
             ...(normalizedBaseURL && { baseURL: normalizedBaseURL }),

@@ -4,6 +4,27 @@ import { describe, it, expect } from "vitest";
 import { MarkdownConverter } from "../src/utils/markdown-converter.js";
 
 describe("MarkdownConverter", () => {
+  it.each([
+    ["reddit.com", true],
+    ["www.reddit.com", true],
+    ["news.ycombinator.com", true],
+    ["myreddit.com", false],
+    ["news.ycombinator.com.example", false],
+  ] as const)("should select forum content for %s only when the host matches", (hostname, forum) => {
+    const html = `<link rel="canonical" href="https://${hostname}/post">
+      <main><h1>Article heading</h1><p>Article body</p></main>
+      <div class="submission">Discussion post</div>`;
+    const markdown = new MarkdownConverter().convert(html);
+    expect(markdown).toContain(forum ? "Discussion post" : "Article body");
+    expect(markdown).not.toContain(forum ? "Article body" : "Discussion post");
+  });
+
+  it("should omit comment nodes and preserve the surrounding text", () => {
+    const markdown = new MarkdownConverter().convert("<main><h1>Guide</h1><p>First <!-- note -->last</p></main>");
+    expect(markdown).toContain("First last");
+    expect(markdown).not.toContain("note");
+  });
+
   it("pins Kreuzberg to an exact safe version in the published manifest", () => {
     const packageJson = JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")) as {
       dependencies?: Record<string, string>;

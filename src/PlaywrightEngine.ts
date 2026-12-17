@@ -401,7 +401,7 @@ export class PlaywrightEngine implements IEngine {
   }
 
   // Runs inside the browser via page.evaluate, so it uses live DOM APIs instead of
-  // the regex-based heuristics in render-detection.ts (which operates on raw HTML strings).
+  // the static HTML assessment in render-detection.ts.
   // The scoring weights intentionally diverge because the live DOM provides richer signals.
   private async captureRenderedDomSnapshot(page: Page): Promise<RenderedDomSnapshot> {
     return page.evaluate(() => {

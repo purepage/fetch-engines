@@ -179,7 +179,7 @@ export class MarkdownConverter {
     try {
       html = this.cleanupHtml(html);
       const root = parse(html, {
-        comment: false,
+        comment: false, // Drop comment nodes before serialising the selected content.
         blockTextElements: { script: true, style: true, noscript: true },
       });
 
@@ -224,7 +224,7 @@ export class MarkdownConverter {
       } catch {}
       const isForum = this.detectForumPage(rootElement);
 
-      let contentElement: NHPHTMLElement | NHPNode = rootElement;
+      let contentElement: NHPHTMLElement | NHPNode;
       if (isForum) {
         contentElement = this.extractForumContentElement(rootElement);
       } else {
@@ -471,7 +471,6 @@ export class MarkdownConverter {
 
   private cleanupContentHtml(content: string): string {
     // Remove common SPA framework attributes after content extraction
-    // Also remove comments that might have survived initial parse
     return (
       content
         // Remove specific data-* attributes that are often framework-specific noise
@@ -480,8 +479,6 @@ export class MarkdownConverter {
         .replace(/\s*ng-[^=\s]*\s*=\s*(?:"[^"]*"|'[^']*'|\S+)/g, "")
         .replace(/\s*_ngcontent-[^\s]*\s*=""/g, "")
         .replace(/\s*class\s*=\s*"(ng-|mat-)[^"]*"/g, "") // Remove common Angular classes
-        // Remove comment nodes explicitly
-        .replace(/<!--[\s\S]*?-->/g, "")
         // Collapse multiple spaces/tabs within lines, but preserve newlines
         .replace(/([ \t])+/g, " ")
         // Trim whitespace around newlines
@@ -678,13 +675,12 @@ export class MarkdownConverter {
         root.querySelector('link[rel="canonical"]')?.getAttribute("href") ||
         root.querySelector('meta[property="og:url"]')?.getAttribute("content");
       if (canonicalUrl) {
-        // Ensure the URL is absolute before parsing
-        // Provide a dummy base URL in case the canonical URL is relative
-        const absoluteUrl = new URL(canonicalUrl, "http://example.com").toString();
-        const hostname = new URL(absoluteUrl).hostname.toLowerCase();
+        const hostname = new URL(canonicalUrl, "http://example.com").hostname.replace(/\.$/, "");
         isKnownForumHost =
-          hostname.includes("reddit.com") ||
-          hostname.includes("news.ycombinator.com") ||
+          hostname === "reddit.com" ||
+          hostname.endsWith(".reddit.com") ||
+          hostname === "news.ycombinator.com" ||
+          hostname.endsWith(".news.ycombinator.com") ||
           hostname.includes("forum") ||
           hostname.includes("discuss") ||
           hostname.includes("community");

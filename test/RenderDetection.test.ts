@@ -7,6 +7,39 @@ import {
 } from "../src/utils/render-detection.js";
 
 describe("render detection", () => {
+  it("should count text once and ignore markup inside scripts, comments and hidden elements", () => {
+    const html = `<title>&amp;lt;Guide&amp;gt;</title>
+      <script>const sample = '<main><h1>Template</h1></main>';</script>
+      <!-- <div id="root"></div> -->
+      <style>body { color: black }</style><svg><text>Icon</text></svg>
+      <noscript>Enable JavaScript</noscript><p>Read &amp; learn</p>`;
+    expect(assessHtmlRenderNeed(html)).toMatchObject({
+      titleLength: "&lt;Guide&gt;".length,
+      visibleTextLength: "&lt;Guide&gt; Read & learn".length,
+      scriptCount: 1,
+      headingCount: 0,
+      hasMainLike: false,
+      hasRootContainer: false,
+      hasNoscriptEnableJs: true,
+    });
+  });
+
+  it("should distinguish empty roots from populated roots and unrelated attributes", () => {
+    expect(assessHtmlRenderNeed('<div id="app"> <!-- placeholder --> </div>').hasEmptyRootContainer).toBe(true);
+    expect(assessHtmlRenderNeed('<div id="root"><span></span></div>').hasEmptyRootContainer).toBe(false);
+    expect(assessHtmlRenderNeed('<div data-id="app"></div>').hasRootContainer).toBe(false);
+  });
+
+  it("should only look for JavaScript instructions inside noscript elements", () => {
+    const html = "<noscript>Offline</noscript><p>How to enable JavaScript</p>";
+    expect(assessHtmlRenderNeed(html).hasNoscriptEnableJs).toBe(false);
+  });
+
+  it("should only take a Markdown title from the heading line", () => {
+    expect(assessSerializedContent("#   \nParagraph\n# Title\r\nBody", "markdown").titleLength).toBe(5);
+    expect(assessSerializedContent("#   \nParagraph", "markdown").titleLength).toBe(0);
+  });
+
   it("should classify an app shell as needing render", () => {
     const shellHtml = `<!doctype html>
       <html>
