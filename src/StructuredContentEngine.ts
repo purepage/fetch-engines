@@ -217,23 +217,10 @@ ${result.content}`;
 
     const modelConfig = this.getModelConfig(model);
 
-    // Build headers - for OpenAI-compatible providers, don't add Authorization header
-    // as createOpenAICompatible handles it via apiKey parameter
-    const normalizedBaseURL = apiConfig.baseURL?.replace(/\/+$/, "");
-    const defaultOpenAIBaseURL = "https://api.openai.com/v1";
-    const isOpenAICompatible = normalizedBaseURL && normalizedBaseURL !== defaultOpenAIBaseURL;
-
-    const headers = {
-      ...(apiConfig.headers ?? {}),
-      // Only add Authorization header for standard OpenAI API
-      // OpenAI-compatible providers handle auth via apiKey parameter in createOpenAICompatible
-      ...(!isOpenAICompatible && !apiConfig.headers?.Authorization ? { Authorization: `Bearer ${apiKey}` } : {}),
-    };
-
     const openai = this.getOpenAIProvider({
       apiKey,
       baseURL: apiConfig.baseURL,
-      headers,
+      headers: { ...apiConfig.headers },
     });
 
     try {
@@ -265,7 +252,7 @@ ${result.content}`;
 
         if (error.text) {
           // Try to parse and format the JSON response if possible
-          let formattedResponse = error.text;
+          let formattedResponse: string;
           let hasWeirdKeys = false;
           let receivedKeys: string[] = [];
 
@@ -364,10 +351,13 @@ ${result.content}`;
   }
 
   private getOpenAIProvider(params: { apiKey: string; baseURL?: string; headers: Record<string, string> }) {
-    const normalizedBaseURL = params.baseURL?.replace(/\/+$/, "");
-    const defaultOpenAIBaseURL = "https://api.openai.com/v1";
+    const baseURL = params.baseURL ?? "";
+    let end = baseURL.length;
+    while (end > 0 && baseURL[end - 1] === "/") end--;
+    const normalizedBaseURL = baseURL.slice(0, end);
 
-    if (normalizedBaseURL && normalizedBaseURL !== defaultOpenAIBaseURL) {
+    if (normalizedBaseURL && normalizedBaseURL !== "https://api.openai.com/v1") {
+      // Compatible providers add their own authentication from apiKey.
       return createOpenAICompatible({
         name: "openai-compatible",
         apiKey: params.apiKey,
@@ -376,6 +366,7 @@ ${result.content}`;
       });
     }
 
+    if (!params.headers.Authorization) params.headers.Authorization = `Bearer ${params.apiKey}`;
     return createOpenAI({
       apiKey: params.apiKey,
       ...(normalizedBaseURL && { baseURL: normalizedBaseURL }),

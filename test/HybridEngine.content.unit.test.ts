@@ -1,5 +1,4 @@
 import { HybridEngine } from "../src/HybridEngine";
-import { FetchEngine } from "../src/FetchEngine";
 import { vi, describe, it, expect, beforeEach, SpyInstance } from "vitest";
 
 // Mock PlaywrightEngine to avoid launching browsers
