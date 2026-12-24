@@ -33,7 +33,7 @@
     "@ai-sdk/openai-compatible": "^2.0.87",
     "@kreuzberg/html-to-markdown": "2.27.2",
     "ai": "^6.0.312",
-    "axios": "1.20.0",
+    "axios": "1.22.0",
     "node-html-markdown": "2.0.0",
     "node-html-parser": "^7.0.1",
     "p-queue": "^7.4.1",
